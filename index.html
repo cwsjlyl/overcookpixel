@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="description" content="OVERPIXEL! 2 — 致敬 Overcooked! 2 的 HD-2D 俯視角雙人/四人連線對戰廚房 HTML5 遊戲，支援 Phaser 3 Light2D 動態光影與 Supabase Realtime 即時對戰。">
+  <meta name="keywords" content="Overcooked, Phaser 3, HTML5 Game, Pixel Art, HD-2D, Supabase Realtime, Multiplayer Cooking Game">
+  <meta name="theme-color" content="#120d18">
+  <meta property="og:title" content="OVERPIXEL! 2 — 紅藍雙廚對決 HD-2D 連線對戰廚房">
+  <meta property="og:description" content="家用主機級 2D 俯視角雙人/四人連線對戰廚房 HTML5 遊戲（Phaser 3 + Supabase Realtime）">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>🍳</text></svg>">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <title>OVERPIXEL! 2 — 紅藍雙廚對決 HD-2D 連線對戰廚房</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/assets.js"></script>
+  <script defer src="js/network.js"></script>
+  <script defer src="js/game.js"></script>
+</head>
+<body>
+<div id="app-shell">
+  <main id="game-viewport" class="hd2d-ultra" aria-label="遊戲畫布視窗"></main>
+  <div id="hd2d-postfx" aria-hidden="true"></div>
+
+  <!-- IN-GAME CONSOLE PIXEL HUD -->
+  <header id="hud-layer" class="hidden">
+    <div class="hud-top">
+      <section id="order-queue" aria-label="共享訂單隊列"></section>
+
+      <section class="scoreboard-box" aria-label="紅藍計分板與倒數計時">
+        <div class="team-score red" id="hud-red-box">
+          <span class="team-label">紅隊 RED</span>
+          <span class="score-num" id="score-red">0</span>
+          <span class="combo-pill" id="combo-red">x1 連擊</span>
+        </div>
+
+        <div class="clock-center">
+          <div id="match-clock">02:30</div>
+          <div class="net-badge">
+            <span class="dot" id="net-dot"></span>
+            <span id="net-mode-label">LOCAL 1v1</span>
+          </div>
+        </div>
+
+        <div class="team-score blue" id="hud-blue-box">
+          <span class="team-label">藍隊 BLUE</span>
+          <span class="score-num" id="score-blue">0</span>
+          <span class="combo-pill" id="combo-blue">x1 連擊</span>
+        </div>
+      </section>
+
+      <nav class="hud-actions" aria-label="快捷功能列">
+        <button class="pixel-btn-sm" id="btn-hd2d-toggle" type="button" title="切換 HD-2D 光影與後製濾鏡等級">畫質: 極致 HD-2D</button>
+        <button class="pixel-btn-sm" id="btn-ai-toggle" type="button" title="切換藍隊 AI 主廚陪練">藍隊 AI: 開啟</button>
+        <button class="pixel-btn-sm" id="btn-mute" type="button">音效: 開啟</button>
+        <button class="pixel-btn-sm" id="btn-fullscreen" type="button" title="切換全螢幕">全螢幕</button>
+        <button class="pixel-btn-sm" id="btn-open-lobby" type="button">大廳 / 連線</button>
+      </nav>
+    </div>
+
+    <div id="sabotage-banner" role="status" aria-live="polite">❄️ 連擊干擾發動！對手廚房地板結冰！</div>
+
+    <!-- MOBILE / TABLET RWD VIRTUAL GAMEPAD -->
+    <div id="touch-controls" aria-label="行動裝置虛擬手把">
+      <div class="dpad-cluster">
+        <button type="button" class="touch-btn dpad-up" data-touch="up">▲</button>
+        <button type="button" class="touch-btn dpad-left" data-touch="left">◀</button>
+        <button type="button" class="touch-btn dpad-right" data-touch="right">▶</button>
+        <button type="button" class="touch-btn dpad-down" data-touch="down">▼</button>
+      </div>
+      <div class="action-cluster">
+        <button type="button" class="touch-btn act-dash" data-touch="dash">衝刺</button>
+        <button type="button" class="touch-btn act-work" data-touch="interact">切菜/投擲</button>
+        <button type="button" class="touch-btn act-pick" data-touch="pick">拿放</button>
+      </div>
+    </div>
+
+    <div class="hud-bottom">
+      <div class="controls-bar">
+        <span><strong>紅隊 P1:</strong> <span class="kbd">WASD</span> 移動 <span class="kbd">Space</span> 拿放 <span class="kbd">E</span> 切菜/洗碗/投擲/滅火 <span class="kbd">Shift</span> 衝刺推擠</span>
+        <span><strong>藍隊 P2:</strong> <span class="kbd">方向鍵</span> 移動 <span class="kbd">Enter</span> 拿放 <span class="kbd">.</span> 互動/投擲 <span class="kbd">R-Shift</span> 衝刺 ｜ 支援雙手把與觸控</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- MULTIPLAYER & ASSET CONFIGURATION LOBBY -->
+  <div id="lobby-modal" class="modal-backdrop">
+    <div class="lobby-card">
+      <div class="lobby-header">
+        <div>
+          <h1 class="brand-title">🍳 OVERPIXEL! 2：紅藍雙廚對決</h1>
+          <p class="brand-sub">HD-2D 俯視角 3/4 像素渲染 · Nearest-Neighbor 銳利格線 · Phaser 3 Light2D · Supabase Realtime</p>
+        </div>
+        <span class="badge host" id="gamepad-indicator">🎮 鍵盤 / 手把 / 觸控就緒</span>
+      </div>
+
+      <div class="lobby-grid">
+        <section class="panel-section">
+          <h2 class="section-h">1. 廚師身份與房間設定</h2>
+          <div class="field-row">
+            <label for="inp-nickname">玩家暱稱 (Nickname)</label>
+            <input id="inp-nickname" class="pixel-input" type="text" maxlength="14" value="Chef_Master">
+          </div>
+
+          <div class="field-row">
+            <label for="inp-room">4 位數房間代碼 (Room Code)</label>
+            <div class="inline-2">
+              <input id="inp-room" class="pixel-input" type="text" maxlength="4" value="8824">
+              <button class="pixel-btn-sm" id="btn-rand-room" type="button">隨機房號</button>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <label>選擇隊伍陣營 (Team Assignment)</label>
+            <div class="team-switch">
+              <button type="button" class="team-btn red selected" id="btn-team-red">🔥 紅隊廚房 (左側暖磚)</button>
+              <button type="button" class="team-btn blue" id="btn-team-blue">❄️ 藍隊廚房 (右側石板)</button>
+            </div>
+          </div>
+
+          <label class="toggle-line">
+            <input type="checkbox" id="chk-blue-bot" checked>
+            <span>單機模式下啟用「藍隊 AI 對手主廚」（關閉則可雙人同鍵盤/雙手把對戰）</span>
+          </label>
+        </section>
+
+        <section class="panel-section">
+          <h2 class="section-h">2. Supabase Realtime 連線 (選填)</h2>
+          <div class="field-row">
+            <label for="inp-sb-url">SUPABASE_URL（留空則進入單機雙人對戰模式）</label>
+            <input id="inp-sb-url" class="pixel-input" type="url" placeholder="貼上 Supabase Project URL（選填）">
+          </div>
+          <div class="field-row">
+            <label for="inp-sb-key">SUPABASE_ANON_KEY</label>
+            <input id="inp-sb-key" class="pixel-input" type="password" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6...">
+          </div>
+
+          <div class="inline-2" style="margin-bottom:6px;">
+            <button type="button" class="pixel-btn-sm" id="btn-connect-room">連線進入房間 (Presence)</button>
+            <button type="button" class="pixel-btn-sm" id="btn-ready-toggle" disabled>準備就緒 (Ready)</button>
+          </div>
+
+          <div id="lobby-status">目前模式：單機即時預覽模式（點擊下方黃色按鈕立即開戰）</div>
+
+          <ul class="roster-list" id="roster-list"></ul>
+        </section>
+      </div>
+
+      <!-- SPRITE ASSET PIPELINE BAR -->
+      <div class="asset-preview-bar">
+        <div class="asset-info">
+          <span id="sprite-pack-status">🎨 像素圖集管線：自動偵測 <code>sprites/*.png</code>（未放入時使用內建 32-bit HD-2D 程序化貼圖）</span>
+        </div>
+        <div class="asset-actions">
+          <input id="inp-sprite-files" type="file" accept="image/png,image/webp,image/jpeg" multiple hidden>
+          <button type="button" class="pixel-btn-sm" id="btn-import-sprites" title="一次選取你的 4 張像素圖（廚師、工作台、地圖、食材），自動對齊格線、去背並快取於瀏覽器">📂 載入本機 4 張像素圖</button>
+          <button type="button" class="pixel-btn-sm" id="btn-clear-sprites" title="清除瀏覽器快取圖集並還原預設">重設圖集</button>
+        </div>
+      </div>
+
+      <div class="recipe-strip">
+        <span>🍔 <strong>經典漢堡:</strong> 碟 + 麵包 + 煎熟肉排 + 切碎生菜 + 切碎蕃茄</span>
+        <span>🥩 <strong>肉排堡:</strong> 碟 + 麵包 + 煎熟肉排 + 切碎生菜</span>
+        <span>🥗 <strong>鮮蔬堡:</strong> 碟 + 麵包 + 切碎生菜 + 切碎蕃茄</span>
+        <span>🔥 <strong>注意:</strong> 熟肉久置會起火，請拿滅火器撲滅；髒碟需去洗碗槽洗淨！</span>
+      </div>
+
+      <div class="cta-row">
+        <button type="button" class="pixel-btn-lg" id="btn-start-match">▶ 立即開始對戰 (START MATCH)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MATCH RESULT MODAL -->
+  <div id="result-modal" class="modal-backdrop hidden">
+    <div class="lobby-card result-card">
+      <h2 class="brand-title">⏰ 時間到！TIME'S UP!</h2>
+      <div class="result-winner" id="result-winner-text">紅隊獲勝！</div>
+      <div class="result-scores">
+        <div class="team-score red result-box">
+          <span class="team-label">紅隊總分 RED</span>
+          <span class="score-num" id="final-red">0</span>
+          <span class="combo-pill" id="final-red-orders">完成 0 單</span>
+        </div>
+        <div class="team-score blue result-box">
+          <span class="team-label">藍隊總分 BLUE</span>
+          <span class="score-num" id="final-blue">0</span>
+          <span class="combo-pill" id="final-blue-orders">完成 0 單</span>
+        </div>
+      </div>
+      <div class="cta-row">
+        <button type="button" class="pixel-btn-lg" id="btn-rematch">🔄 再戰一局 (REMATCH)</button>
+        <button type="button" class="pixel-btn-lg secondary" id="btn-back-lobby">🏠 返回大廳</button>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
