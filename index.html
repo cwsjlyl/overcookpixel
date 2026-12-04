@@ -16,6 +16,7 @@
   <script defer src="js/levels.js"></script>
   <script defer src="js/audio.js"></script>
   <script defer src="js/assets.js"></script>
+  <script defer src="js/net-config.js"></script>
   <script defer src="js/network.js"></script>
   <script defer src="js/game.js"></script>
 </head>
@@ -144,14 +145,14 @@
           <button type="button" class="mode-card" data-mode="coop">
             <div class="mode-emoji">🤝</div>
             <h3>雙人合作遊戲 (2P Co-op)</h3>
-            <p>兩位主廚在同一個廚房分工切菜、烹調與處理老鼠／積水！離線附智慧 AI 搭檔，連線支援 Supabase 好友同玩。</p>
+            <p>兩位主廚在同一個廚房分工。離線有 AI 搭檔；連線按「建立房間」取得 4 位房號，同學輸入即可加入（最多 2 位真人）。</p>
             <span class="mode-tag">2 人同廚協力</span>
           </button>
 
           <button type="button" class="mode-card" data-mode="2v2">
             <div class="mode-emoji">⚔️</div>
             <h3>四人遊戲 (2v2 紅藍對戰)</h3>
-            <p>紅隊 2 人 vs 藍隊 2 人對稱雙廚房搶分大戰！離線自動補齊隊友 AI 與對手雙 AI，連線支援 4 人即時同場競技。</p>
+            <p>紅隊 2 人 vs 藍隊 2 人。離線由 AI 補滿；連線最多 4 位真人（每隊 2 人），空位一樣由 AI 補上。房主不必等全員準備即可開始。</p>
             <span class="mode-tag">4 人組隊 · 紅藍 2v2</span>
           </button>
         </div>
@@ -184,45 +185,69 @@
     </div>
   </section>
 
-  <!-- SUPABASE MULTIPLAYER CONFIG MODAL -->
-  <div id="mp-modal" class="overlay-backdrop hidden" role="dialog" aria-label="Supabase 連線設定">
+  <!-- 課堂多人連線：建立房間或輸入 4 位房號，不用填 Project URL -->
+  <div id="mp-modal" class="overlay-backdrop hidden" role="dialog" aria-labelledby="mp-title">
     <div class="mp-card">
       <div class="mp-header">
-        <h2>🌐 Supabase Realtime 多人連線設定（支援 2P 合作 / 4P 2v2）</h2>
+        <h2 id="mp-title">🌐 課堂多人連線</h2>
         <button type="button" class="hud-btn" id="btn-close-mp">✕ 關閉</button>
       </div>
-      <div class="mp-grid">
-        <div class="mp-col">
-          <label class="field-lbl" for="inp-nickname">玩家名稱</label>
-          <input id="inp-nickname" class="text-input" type="text" maxlength="14" value="Chef_Master">
+      <p class="mp-lead">打開遊戲就能連線。按「建立房間」會得到一組 4 位數字房號，同學輸入同一組即可加入。不用填寫 Project URL。</p>
 
-          <label class="field-lbl" for="inp-room">4 位數房號</label>
-          <div class="inline-row">
-            <input id="inp-room" class="text-input" type="text" maxlength="4" value="8824">
-            <button type="button" class="btn-secondary" id="btn-rand-room">🎲 隨機</button>
-          </div>
+      <label class="field-lbl" for="inp-nickname">玩家名稱</label>
+      <input id="inp-nickname" class="text-input" type="text" maxlength="14" autocomplete="nickname" value="Chef_Master">
 
-          <label class="field-lbl">四人 2v2 隊伍選擇</label>
+      <div id="mp-setup">
+        <label class="field-lbl">房間玩法</label>
+        <div class="inline-row mp-mode-row">
+          <button type="button" class="team-pick-btn selected" id="btn-mode-coop" data-room-mode="coop">🤝 雙人合作（最多 2 人）</button>
+          <button type="button" class="team-pick-btn" id="btn-mode-2v2" data-room-mode="2v2">⚔️ 四人 2v2（紅 2／藍 2）</button>
+        </div>
+
+        <div id="mp-team-row" class="hidden">
+          <label class="field-lbl">2v2 想加入的隊伍</label>
           <div class="inline-row">
-            <button type="button" class="team-pick-btn red selected" data-team="red">🔴 紅隊 (左側)</button>
-            <button type="button" class="team-pick-btn blue" data-team="blue">🔵 藍隊 (右側)</button>
+            <button type="button" class="team-pick-btn red selected" data-team="red">🔴 紅隊（左側）</button>
+            <button type="button" class="team-pick-btn blue" data-team="blue">🔵 藍隊（右側）</button>
           </div>
         </div>
-        <div class="mp-col">
-          <label class="field-lbl" for="inp-sb-url">SUPABASE_URL（選填）</label>
-          <input id="inp-sb-url" class="text-input" type="url" placeholder="https://xxxx.supabase.co">
 
-          <label class="field-lbl" for="inp-sb-key">SUPABASE_ANON_KEY</label>
-          <input id="inp-sb-key" class="text-input" type="password" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6...">
-
-          <div class="inline-row" style="margin-top: 10px;">
-            <button type="button" class="btn-primary-sm" id="btn-connect-sb">連線進入房間</button>
-            <button type="button" class="btn-secondary" id="btn-ready-sb" disabled>準備就緒</button>
-          </div>
+        <button type="button" class="btn-primary-lg mp-block-btn" id="btn-create-room">建立房間</button>
+        <div class="mp-join-row">
+          <label class="sr-only" for="inp-room">4 位房號</label>
+          <input id="inp-room" class="text-input" type="text" inputmode="numeric" maxlength="4" placeholder="輸入 4 位房號" autocomplete="off" value="">
+          <button type="button" class="btn-primary-sm" id="btn-join-room">加入房間</button>
         </div>
       </div>
-      <div id="mp-status" class="mp-status">離線模式無需設定即可直接遊玩單人、雙人 AI 合作與四人 2v2 AI 對戰！</div>
-      <ul id="mp-roster" class="mp-roster"><li class="roster-empty">尚未連線房間</li></ul>
+
+      <div id="mp-in-room" class="hidden">
+        <p class="room-code-caption">把這組房號告訴同學</p>
+        <div class="room-code-banner" id="mp-room-code" aria-live="polite">----</div>
+        <p class="room-code-role" id="mp-room-role">房主可以開始，空位由 AI 補上</p>
+        <div class="mp-room-actions">
+          <button type="button" class="btn-secondary" id="btn-copy-room">複製房號</button>
+          <button type="button" class="btn-secondary" id="btn-ready-sb">標記準備（可不按）</button>
+          <button type="button" class="btn-secondary" id="btn-leave-room">離開房間</button>
+        </div>
+        <button type="button" class="btn-primary-lg mp-block-btn" id="btn-host-start">開始對局（空位由 AI 補上）</button>
+        <p class="mp-wait-note" id="mp-wait-note">不用等所有人按準備。房主開始後，空位會由 AI 補上。</p>
+      </div>
+
+      <div id="mp-status" class="mp-status">離線不用連線：單人、雙人 AI 合作、四人 2v2 AI，以及每日挑戰都可以直接開始。</div>
+      <ul id="mp-roster" class="mp-roster"><li class="roster-empty">尚未加入房間</li></ul>
+
+      <button type="button" class="mp-advanced-toggle" id="btn-toggle-advanced" aria-expanded="false">進階設定（一般課堂不用）</button>
+      <div id="mp-advanced" class="mp-advanced hidden">
+        <p>平常留空即可，遊戲會使用已內建的課堂連線。只有老師要讓這一台瀏覽器暫時改連另一個專案時才填，清掉之後會回到課堂預設。不要貼上 service_role。</p>
+        <label class="field-lbl" for="inp-sb-url">SUPABASE_URL（選填）</label>
+        <input id="inp-sb-url" class="text-input" type="url" placeholder="留空則使用課堂預設" autocomplete="off">
+        <label class="field-lbl" for="inp-sb-key">anon public key（選填）</label>
+        <input id="inp-sb-key" class="text-input" type="password" placeholder="留空則使用課堂預設" autocomplete="new-password">
+        <div class="mp-room-actions">
+          <button type="button" class="btn-primary-sm" id="btn-save-override">儲存這個瀏覽器的覆寫</button>
+          <button type="button" class="btn-secondary" id="btn-clear-override">回復課堂預設</button>
+        </div>
+      </div>
     </div>
   </div>
 
