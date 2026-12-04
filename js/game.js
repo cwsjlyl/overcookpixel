@@ -61,6 +61,10 @@ class KitchenScene extends Phaser.Scene {
     this.selectedStation = null;
     this.pathDots = [];
     this.guidePulseGfx = null;
+    this.seatWatchAccum = 0;
+    this.humanSeatIds = new Set();
+    this.takenOverIds = new Set();
+    this._seatTakenNotified = false;
   }
 
   preload() {
@@ -143,6 +147,9 @@ class KitchenScene extends Phaser.Scene {
     this.dirtyReturnTimers = [];
     this.pathDots = [];
     this.selectedStation = null;
+    this.clearSeatGraceTimers();
+    this.humanSeatIds = new Set();
+    this.takenOverIds = new Set();
   }
 
   buildLevel(levelId, playMode = 'solo', characterId = 'chef_male', startImmediately = true, dailyConfig = null) {
@@ -254,11 +261,20 @@ class KitchenScene extends Phaser.Scene {
     this.dirtyReturnTimers = [];
     this.hazardSpawnTimer = 11;
 
+    const resumeSnap = (startImmediately && window.NET && window.NET.consumePendingSnapshot)
+      ? window.NET.consumePendingSnapshot()
+      : null;
+
     if (startImmediately) {
       this.matchActive = true;
-      for (let i = 0; i < 3; i++) this.spawnOrder(i === 2 && this.isDailyChallenge);
+      if (!resumeSnap) {
+        for (let i = 0; i < 3; i++) this.spawnOrder(i === 2 && this.isDailyChallenge);
+      }
       this.syncHudUI();
-      if (this.isDailyChallenge && this.dailyModifier) {
+      if (resumeSnap) {
+        this.applyMatchSnapshot(resumeSnap);
+        this.showBannerToast('已回到原來的座位，對局繼續。', 'ok');
+      } else if (this.isDailyChallenge && this.dailyModifier) {
         this.showBannerToast(`📅 今日挑戰賽【${this.dailyModifier.title}】開始！達標即領 +200 🪙！`, 'ok');
       } else if (this.levelData.hazards.length > 0) {
         this.showBannerToast(`✨ 歡迎來到【${this.levelData.name}】！留意突發環境事件並點擊處理！`, 'info');
@@ -445,17 +461,26 @@ class KitchenScene extends Phaser.Scene {
       true, false
     );
 
-    // 連線真實玩家加入
+    // 連線真實玩家加入（合作最多再加 1 人；2v2 每隊最多 2 人，含自己）
     const remoteMembers = window.NET.connected
-      ? Object.values(window.NET.roster).filter((m) => m.id !== window.NET.playerId)
+      ? Object.values(window.NET.roster).filter((m) => m && m.id !== window.NET.playerId)
       : [];
+    let redHumans = localTeam === 'red' ? 1 : 0;
+    let blueHumans = localTeam === 'blue' ? 1 : 0;
 
     remoteMembers.forEach((m, i) => {
-      const mTeam = this.playMode === '2v2' ? (m.team || 'blue') : 'red';
+      const mTeam = this.playMode === '2v2' ? (m.team === 'blue' ? 'blue' : 'red') : 'red';
+      if (this.playMode === 'coop' && this.chefs.length >= 2) return;
+      if (this.playMode === '2v2') {
+        if (mTeam === 'red' && redHumans >= 2) return;
+        if (mTeam === 'blue' && blueHumans >= 2) return;
+      }
       const pos = this.findWalkableNear(mTeam === 'blue' && this.playMode === '2v2' ? 15 : 8, 3 + (i % 3));
       const rc = createChefEntity(m.id, m.nickname || '夥伴', mTeam, m.characterId || pickOtherChar(usedChars, i), pos.gx, pos.gy, false, false);
       usedChars.push(rc.charId);
       this.remoteChefs.set(m.id, rc);
+      if (mTeam === 'blue') blueHumans += 1;
+      else redHumans += 1;
     });
 
     // 雙人合作 (coop)：若線上未滿 2 人，自動補 1 位 AI 合作搭檔！
@@ -483,6 +508,11 @@ class KitchenScene extends Phaser.Scene {
         const pos = this.findWalkableNear(13 + i, 3 + i * 2);
         createChefEntity(`ai_blue_${i}`, `藍隊 AI #${i + 1}`, 'blue', cid, pos.gx, pos.gy, false, true);
       }
+    }
+
+    this.humanSeatIds = new Set(this.chefs.filter((c) => !c.isAI).map((c) => c.id));
+    if (window.NET && window.NET.connected && window.NET.phase === 'playing') {
+      window.NET.resetPeerTimers();
     }
   }
 
@@ -1400,7 +1430,7 @@ class KitchenScene extends Phaser.Scene {
       this.updateChef(chef, dt);
     }
 
-    if (window.NET.isHost) {
+    if (window.NET.isHost && !window.NET.isReconnecting()) {
       for (const ai of this.aiChefs) {
         this.updateAIChef(ai, dt);
       }
@@ -1410,6 +1440,11 @@ class KitchenScene extends Phaser.Scene {
 
       if (window.NET.connected) {
         this.hostSyncAccum += dt;
+        this.seatWatchAccum += dt;
+        if (this.seatWatchAccum >= 0.5) {
+          this.seatWatchAccum = 0;
+          this.watchHumanSeats();
+        }
         if (this.hostSyncAccum >= 0.45) {
           this.hostSyncAccum = 0;
           this.broadcastAuthoritativeState();
@@ -2179,8 +2214,10 @@ class KitchenScene extends Phaser.Scene {
     }
   }
 
-  broadcastAuthoritativeState() {
-    window.NET.broadcastStationSync({
+  exportMatchSnapshot() {
+    return {
+      levelId: this.levelData && this.levelData.id,
+      playMode: this.playMode,
       timeLeft: this.timeLeft,
       score: this.score,
       coins: this.coins,
@@ -2188,14 +2225,99 @@ class KitchenScene extends Phaser.Scene {
       feverTimer: this.feverTimer,
       scores: this.scores,
       completedOrders: this.completedOrders,
+      orderSeq: this.orderSeq,
       orders: this.orders,
+      takenOverIds: Array.from(this.takenOverIds || []),
       chefHeld: Object.fromEntries(this.chefs.map((c) => [c.id, c.held])),
+      chefs: this.chefs.map((c) => ({
+        id: c.id, x: c.x, y: c.y, held: c.held, isAI: !!c.isAI,
+        team: c.team, nickname: c.nickname, charId: c.charId
+      })),
       stations: this.stations.map((s) => ({
         idx: s.idx, state: s.state, item: s.item, progress: s.progress,
         cookTarget: s.cookTarget, cookDuration: s.cookDuration,
         overcookTimer: s.overcookTimer, plateCount: s.plateCount, dirtyCount: s.dirtyCount
       }))
+    };
+  }
+
+  broadcastAuthoritativeState() {
+    window.NET.broadcastStationSync(this.exportMatchSnapshot());
+  }
+
+  clearSeatGraceTimers() {
+    /* 逾時改由 watchHumanSeats 每半秒檢查，這裡只清標記 */
+  }
+
+  watchHumanSeats() {
+    if (!this.matchActive || !window.NET.isHost || window.NET.isReconnecting()) return;
+    const budget = (window.OP64_NET && window.OP64_NET.RECONNECT_BUDGET_MS) || 10000;
+    this.humanSeatIds.forEach((id) => {
+      if (!id || id === window.NET.playerId || this.takenOverIds.has(id)) return;
+      const absentFor = window.NET.peerAbsentFor(id);
+      const silentFor = window.NET.peerSilentFor(id);
+      const presenceGone = absentFor != null && absentFor >= budget;
+      const silent = silentFor != null && silentFor >= budget;
+      if (presenceGone || silent) this.takeOverSeat(id);
     });
+  }
+
+  takeOverSeat(playerId) {
+    if (!playerId || this.takenOverIds.has(playerId) || playerId === window.NET.playerId) return;
+    const chef = this.remoteChefs.get(playerId) || this.chefs.find((c) => c.id === playerId);
+    const fromRoster = window.NET.roster && window.NET.roster[playerId];
+    const nickname = (chef && chef.nickname) || (fromRoster && fromRoster.nickname) || '同學';
+    this.convertHumanSeatToAI(playerId, nickname, { reason: 'drop' });
+    window.NET.broadcastSeatAi({ playerId, nickname });
+  }
+
+  convertHumanSeatToAI(playerId, nickname, opts = {}) {
+    if (!playerId) return;
+    this.takenOverIds.add(playerId);
+    const cleanName = String(nickname || '同學').replace(/ · AI$/, '');
+    if (playerId === window.NET.playerId) {
+      if (!opts.silent && window.UIController && window.UIController.notifySeatTaken) {
+        window.UIController.notifySeatTaken();
+      }
+      return;
+    }
+    const chef = this.remoteChefs.get(playerId);
+    if (chef && !chef.isAI) {
+      chef.isAI = true;
+      this.remoteChefs.delete(playerId);
+      if (!this.aiChefs.includes(chef)) this.aiChefs.push(chef);
+      chef.nickname = `${cleanName} · AI`;
+      if (chef.nameTag) chef.nameTag.setText(chef.nickname);
+    }
+    const verb = opts.reason === 'leave'
+      ? `「${cleanName}」回到大廳，空位由 AI 接手，對局繼續。`
+      : `「${cleanName}」連線中斷超過 10 秒，已由 AI 接手，對局繼續。`;
+    if (!opts.silent) this.showBannerToast(verb, 'warn');
+  }
+
+  applyMatchSnapshot(snap) {
+    if (!snap) return;
+    this.applyStationStateSync(snap);
+    if (snap.orderSeq) this.orderSeq = snap.orderSeq;
+    (snap.takenOverIds || []).forEach((id) => {
+      const chefSnap = (snap.chefs || []).find((c) => c.id === id);
+      this.convertHumanSeatToAI(id, (chefSnap && chefSnap.nickname) || '同學', { silent: true, reason: 'drop' });
+    });
+    (snap.chefs || []).forEach((saved) => {
+      const chef = this.chefs.find((c) => c.id === saved.id);
+      if (!chef || saved.isAI) return;
+      if (typeof saved.x === 'number' && typeof saved.y === 'number') {
+        chef.x = saved.x;
+        chef.y = saved.y;
+        chef.gx = Math.floor(saved.x / TILE_PX);
+        chef.gy = Math.floor(saved.y / TILE_PX);
+        chef.path = [];
+      }
+    });
+    if (this.takenOverIds.has(window.NET.playerId) && window.UIController) {
+      window.UIController.notifySeatTaken();
+    }
+    this.syncHudUI();
   }
 
   applyStationStateSync(snap) {
@@ -2258,9 +2380,12 @@ class KitchenScene extends Phaser.Scene {
 window.UIController = {
   currentStep: 1, // 1: 模式主畫面, 2: 9角色外形, 3: 4餐廳關卡
   selectedMode: 'solo', // 'solo' | 'coop' | '2v2'
+  roomMode: 'coop',
   selectedCharId: localStorage.getItem('op64_char') || 'chef_male',
   selectedLevelId: 'level1',
   selectedTeam: 'red',
+  _reconnectToast: false,
+  _seatTakenNotified: false,
   activeLeaderboardTab: 'daily',
   activeDailyConfig: null,
   game: null,
@@ -2271,16 +2396,45 @@ window.UIController = {
   init() {
     const saved = window.NET.loadSavedCredentials();
     const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-    setVal('inp-sb-url', saved.url);
-    setVal('inp-sb-key', saved.key);
     setVal('inp-nickname', saved.nickname);
-    setVal('inp-room', saved.roomCode);
+    setVal('inp-room', '');
+    this.selectedTeam = saved.team === 'blue' ? 'blue' : 'red';
+    this.roomMode = this.selectedMode === '2v2' ? '2v2' : 'coop';
 
     this.bindEvents();
     this.setLobbyStep(1);
+    this.syncMpChrome();
     this.renderWalletAndDaily();
     this.renderCharacterGrid();
     this.renderLevelCards();
+
+    window.NET.onRosterChanged = () => this.renderRoster();
+    window.NET.onRoomChanged = () => {
+      this.renderRoster();
+      if (window.NET.pendingNotice) {
+        this.setMpStatus(window.NET.pendingNotice);
+        window.NET.pendingNotice = '';
+      }
+    };
+    window.NET.onStartMatch = (cfg) => {
+      if (!cfg) return;
+      const mode = cfg.playMode === '2v2' ? '2v2' : 'coop';
+      this.selectedMode = mode;
+      this.roomMode = mode;
+      if (cfg.levelId) this.selectedLevelId = cfg.levelId;
+      window.NET.markMatchStarted(this.selectedLevelId, mode);
+      this.launchMatch(this.selectedLevelId, mode, this.selectedCharId);
+    };
+    window.NET.onSeatAiTakeover = (payload) => {
+      if (!payload || !this.scene) return;
+      this.scene.convertHumanSeatToAI(payload.playerId, payload.nickname, { reason: 'drop' });
+    };
+    window.NET.onSnapshot = (snap) => {
+      if (!snap) return;
+      if (this.scene && this.scene.matchActive) this.scene.applyMatchSnapshot(snap);
+      else window.NET.pendingSnapshot = snap;
+    };
+    window.NET.onReconnectStatus = (info) => this.onReconnectStatus(info);
 
     this.game = new Phaser.Game({
       type: Phaser.AUTO,
@@ -2305,10 +2459,26 @@ window.UIController = {
           this.game?.scale?.refresh();
         }).observe(vp);
       }
+      this.tryResumeRoom();
     });
+  },
 
-    window.NET.onRosterChanged = () => this.renderRoster();
-    window.NET.onStartMatch = (cfg) => this.launchMatch(cfg.levelId, cfg.playMode, this.selectedCharId);
+  async tryResumeRoom() {
+    if (!window.NET || !window.NET.resumeIfNeeded) return;
+    const resumed = await window.NET.resumeIfNeeded();
+    if (!resumed || !resumed.ok) return;
+    this.roomMode = resumed.playMode === '2v2' ? '2v2' : 'coop';
+    this.syncMpChrome();
+    if (resumed.phase === 'playing') {
+      this.selectedMode = this.roomMode;
+      this.selectedLevelId = resumed.levelId || this.selectedLevelId;
+      if (resumed.preferLocalSnap && resumed.localSnap) window.NET.pendingSnapshot = resumed.localSnap;
+      this.launchMatch(this.selectedLevelId, this.roomMode, this.selectedCharId);
+      if (!resumed.preferLocalSnap) window.NET.requestSnapshot();
+      return;
+    }
+    document.getElementById('mp-modal')?.classList.remove('hidden');
+    this.setMpStatus(`已回到房間 #${resumed.roomCode}。把房號告訴還沒進來的同學。`);
   },
 
   onAssetsReady(loadedSheets) {
@@ -2344,7 +2514,14 @@ window.UIController = {
     }
     const startBtn = document.getElementById('btn-start-game');
     if (startBtn) {
-      startBtn.textContent = `▶ 開工！進入【${lv.name}】（${modeNames[this.selectedMode]}）`;
+      if (window.NET.connected && window.NET.isHost) {
+        const roomName = window.NET.playMode === '2v2' ? '四人 2v2 對戰' : '雙人合作';
+        startBtn.textContent = `▶ 開始對局（空位由 AI 補上）【${lv.name}】（${roomName}）`;
+      } else if (window.NET.connected) {
+        startBtn.textContent = '等待房主開始對局';
+      } else {
+        startBtn.textContent = `▶ 開工！進入【${lv.name}】（${modeNames[this.selectedMode]}）`;
+      }
     }
   },
 
@@ -2364,6 +2541,10 @@ window.UIController = {
         document.querySelectorAll('.mode-card').forEach((c) => c.classList.remove('selected'));
         card.classList.add('selected');
         this.selectedMode = card.dataset.mode;
+        if (!window.NET.connected && (this.selectedMode === 'coop' || this.selectedMode === '2v2')) {
+          this.roomMode = this.selectedMode;
+          this.syncMpChrome();
+        }
         this.updateSummaryBar();
       });
     });
@@ -2373,18 +2554,9 @@ window.UIController = {
     document.getElementById('btn-back-step-1')?.addEventListener('click', () => { window.SFX.tap(); this.setLobbyStep(1); });
     document.getElementById('btn-back-step-2')?.addEventListener('click', () => { window.SFX.tap(); this.setLobbyStep(2); });
 
-    // 啟動遊戲
-    document.getElementById('btn-start-game')?.addEventListener('click', () => {
-      window.SFX.ensure();
-      window.NET.nickname = document.getElementById('inp-nickname')?.value.trim() || '主廚';
-      window.NET.characterId = this.selectedCharId;
-      try { localStorage.setItem('op64_char', this.selectedCharId); } catch (_) {}
-      this.activeDailyConfig = null;
-      if (window.NET.connected && window.NET.isHost) {
-        window.NET.broadcastStartMatch({ levelId: this.selectedLevelId, playMode: this.selectedMode });
-      }
-      this.launchMatch(this.selectedLevelId, this.selectedMode, this.selectedCharId, null);
-    });
+    // 啟動遊戲（已連線時由房主開局，不必等其他人按準備）
+    document.getElementById('btn-start-game')?.addEventListener('click', () => this.startSelectedMatch());
+    document.getElementById('btn-host-start')?.addEventListener('click', () => this.startSelectedMatch());
 
     // 每日挑戰賽一鍵開戰！
     document.getElementById('btn-start-daily')?.addEventListener('click', () => {
@@ -2437,44 +2609,71 @@ window.UIController = {
       document.getElementById('shop-modal')?.classList.remove('hidden');
     });
 
-    // Supabase 彈窗
-    document.getElementById('btn-open-mp')?.addEventListener('click', () => document.getElementById('mp-modal')?.classList.remove('hidden'));
-    document.getElementById('btn-close-mp')?.addEventListener('click', () => document.getElementById('mp-modal')?.classList.add('hidden'));
-    document.getElementById('btn-rand-room')?.addEventListener('click', () => {
-      document.getElementById('inp-room').value = String(Math.floor(1000 + Math.random() * 9000));
+    document.getElementById('btn-open-mp')?.addEventListener('click', () => {
+      window.SFX.tap();
+      document.getElementById('mp-modal')?.classList.remove('hidden');
+      this.syncMpChrome();
     });
-    document.querySelectorAll('.team-pick-btn').forEach((btn) => {
+    document.getElementById('btn-close-mp')?.addEventListener('click', () => document.getElementById('mp-modal')?.classList.add('hidden'));
+    document.querySelectorAll('[data-room-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => this.setRoomMode(btn.dataset.roomMode));
+    });
+    document.querySelectorAll('[data-team]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.team-pick-btn').forEach((b) => b.classList.remove('selected'));
+        document.querySelectorAll('[data-team]').forEach((b) => b.classList.remove('selected'));
         btn.classList.add('selected');
         this.selectedTeam = btn.dataset.team;
         window.NET.team = this.selectedTeam;
         if (window.NET.connected) window.NET.trackPresence();
       });
     });
-
-    document.getElementById('btn-connect-sb')?.addEventListener('click', async () => {
-      const stEl = document.getElementById('mp-status');
-      stEl.textContent = '⏳ 正在連線至 Supabase 房間...';
-      window.NET.characterId = this.selectedCharId;
-      const res = await window.NET.connect(
-        document.getElementById('inp-sb-url').value,
-        document.getElementById('inp-sb-key').value,
-        document.getElementById('inp-nickname').value,
-        document.getElementById('inp-room').value,
-        this.selectedTeam, this.selectedMode, this.selectedLevelId
-      );
-      stEl.textContent = res.ok
-        ? `✅ 已連線房間 #${window.NET.roomCode}（${window.NET.isHost ? '房主' : '隊員'}）`
-        : `⚠️ ${res.reason}`;
-      if (res.ok) document.getElementById('btn-ready-sb').disabled = false;
+    document.getElementById('btn-create-room')?.addEventListener('click', () => this.createClassroomRoom());
+    document.getElementById('btn-join-room')?.addEventListener('click', () => this.joinClassroomRoom());
+    document.getElementById('inp-room')?.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') this.joinClassroomRoom();
+    });
+    document.getElementById('btn-copy-room')?.addEventListener('click', () => this.copyRoomCode());
+    document.getElementById('btn-leave-room')?.addEventListener('click', async () => {
+      await window.NET.leaveRoom();
+      this.setMpStatus('已離開房間。單人、AI 與每日挑戰仍可直接開始。');
       this.renderRoster();
     });
-
     document.getElementById('btn-ready-sb')?.addEventListener('click', async () => {
+      if (!window.NET.connected) return;
       window.NET.ready = !window.NET.ready;
       await window.NET.trackPresence();
-      document.getElementById('btn-ready-sb').textContent = window.NET.ready ? '✅ 已準備' : '準備就緒';
+      const btn = document.getElementById('btn-ready-sb');
+      if (btn) btn.textContent = window.NET.ready ? '已標記準備' : '標記準備（可不按）';
+      this.renderRoster();
+    });
+    document.getElementById('btn-toggle-advanced')?.addEventListener('click', () => {
+      const pane = document.getElementById('mp-advanced');
+      const btn = document.getElementById('btn-toggle-advanced');
+      if (!pane || !btn) return;
+      const open = pane.classList.toggle('hidden') === false;
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    document.getElementById('btn-save-override')?.addEventListener('click', () => {
+      const res = window.OP64_NET.saveOverride(
+        document.getElementById('inp-sb-url')?.value,
+        document.getElementById('inp-sb-key')?.value
+      );
+      this.setMpStatus(res.ok
+        ? (res.cleared ? '已回復課堂連線。下一間房會用課堂預設。' : '已記住這台瀏覽器的覆寫。離開房間後再開新房才會改用它。')
+        : res.reason);
+      if (res.ok) {
+        const url = document.getElementById('inp-sb-url');
+        const key = document.getElementById('inp-sb-key');
+        if (res.cleared && url && key) { url.value = ''; key.value = ''; }
+      }
+    });
+    document.getElementById('btn-clear-override')?.addEventListener('click', () => {
+      window.OP64_NET.clearOverride();
+      const url = document.getElementById('inp-sb-url');
+      const key = document.getElementById('inp-sb-key');
+      if (url) url.value = '';
+      if (key) key.value = '';
+      this.setMpStatus('已清除覆寫，之後會使用內建的課堂連線。');
     });
 
     // 遊戲中 HUD 按鈕
@@ -2592,20 +2791,242 @@ window.UIController = {
     this.updateSummaryBar();
   },
 
+  setMpStatus(text) {
+    const el = document.getElementById('mp-status');
+    if (el) el.textContent = text;
+  },
+
+  readNickname() {
+    const name = document.getElementById('inp-nickname')?.value.trim() || '主廚';
+    window.NET.nickname = name.slice(0, 14);
+    try { localStorage.setItem('op64_nick', window.NET.nickname); } catch (_) {}
+    return window.NET.nickname;
+  },
+
+  roomProfile() {
+    this.readNickname();
+    window.NET.characterId = this.selectedCharId;
+    try { localStorage.setItem('op64_char', this.selectedCharId); } catch (_) {}
+    return {
+      nickname: window.NET.nickname,
+      characterId: this.selectedCharId,
+      team: this.selectedTeam,
+      playMode: this.roomMode === '2v2' ? '2v2' : 'coop',
+      levelId: this.selectedLevelId
+    };
+  },
+
+  setRoomMode(mode) {
+    const next = mode === '2v2' ? '2v2' : 'coop';
+    if (window.NET.connected && !window.NET.isHost) {
+      this.setMpStatus('房間玩法由房主決定。');
+      this.syncMpChrome();
+      return;
+    }
+    if (window.NET.connected && window.NET.isHost && next === 'coop' && Object.keys(window.NET.roster).length > 2) {
+      this.setMpStatus('房裡已有超過 2 位真人，不能改成雙人合作。');
+      return;
+    }
+    this.roomMode = next;
+    if (!window.NET.connected && (this.selectedMode === 'coop' || this.selectedMode === '2v2' || this.selectedMode === 'solo')) {
+      if (this.selectedMode !== 'solo') this.selectedMode = next;
+    }
+    if (window.NET.connected && window.NET.isHost) {
+      window.NET.playMode = next;
+      window.NET.trackPresence();
+    }
+    this.syncMpChrome();
+    this.updateSummaryBar();
+  },
+
+  syncMpChrome() {
+    const connected = !!(window.NET && window.NET.connected && window.NET.roomCode && !window.NET._claiming);
+    document.getElementById('mp-setup')?.classList.toggle('hidden', connected);
+    document.getElementById('mp-in-room')?.classList.toggle('hidden', !connected);
+    document.getElementById('mp-team-row')?.classList.toggle('hidden', this.roomMode !== '2v2');
+    document.querySelectorAll('[data-room-mode]').forEach((btn) => {
+      btn.classList.toggle('selected', btn.dataset.roomMode === this.roomMode);
+    });
+    document.querySelectorAll('[data-team]').forEach((btn) => {
+      btn.classList.toggle('selected', btn.dataset.team === this.selectedTeam);
+    });
+    const codeEl = document.getElementById('mp-room-code');
+    if (codeEl) codeEl.textContent = connected ? String(window.NET.roomCode) : '----';
+    const roleEl = document.getElementById('mp-room-role');
+    const hostBtn = document.getElementById('btn-host-start');
+    const waitNote = document.getElementById('mp-wait-note');
+    if (connected && roleEl) {
+      const modeLabel = window.NET.playMode === '2v2' ? '四人 2v2' : '雙人合作';
+      roleEl.textContent = window.NET.isHost
+        ? `你是房主 · ${modeLabel} · 可以開始，空位由 AI 補上`
+        : `你已加入 · ${modeLabel} · 等房主開始即可，不用按準備`;
+    }
+    if (hostBtn) hostBtn.classList.toggle('hidden', !(connected && window.NET.isHost));
+    if (waitNote) {
+      waitNote.textContent = connected && window.NET.isHost
+        ? '不用等所有人按準備。空著的位子會由 AI 補上。'
+        : '房主開始後就會進入廚房。短暫斷線約 10 秒內可以重連；逾時該座位改由 AI 接手，房間不會解散。';
+    }
+    const usingOverride = window.OP64_NET && window.OP64_NET.resolveCredentials().usingOverride;
+    const advancedBtn = document.getElementById('btn-toggle-advanced');
+    if (advancedBtn && !advancedBtn.dataset.boundLabel) {
+      advancedBtn.dataset.boundLabel = '1';
+    }
+    if (advancedBtn) {
+      advancedBtn.textContent = usingOverride
+        ? '進階設定（這台瀏覽器正在使用自訂連線）'
+        : '進階設定（一般課堂不用）';
+    }
+    this.updateSummaryBar();
+  },
+
+  async createClassroomRoom() {
+    const btn = document.getElementById('btn-create-room');
+    if (btn) btn.disabled = true;
+    this.setMpStatus('正在建立房間…');
+    const res = await window.NET.createRoom(this.roomProfile());
+    if (btn) btn.disabled = false;
+    if (!res.ok) {
+      this.setMpStatus(res.reason || '建立房間失敗。單人與 AI 仍可遊玩。');
+      this.syncMpChrome();
+      return;
+    }
+    this.roomMode = res.playMode === '2v2' ? '2v2' : 'coop';
+    this.setMpStatus(`房間 #${res.roomCode} 已建立。把 4 位房號告訴同學，你可以直接開始。`);
+    this.renderRoster();
+  },
+
+  async joinClassroomRoom() {
+    const btn = document.getElementById('btn-join-room');
+    const code = document.getElementById('inp-room')?.value || '';
+    if (btn) btn.disabled = true;
+    this.setMpStatus('正在加入房間…');
+    const res = await window.NET.joinRoom(code, this.roomProfile());
+    if (btn) btn.disabled = false;
+    if (!res.ok) {
+      this.setMpStatus(res.reason || '加入失敗。');
+      this.syncMpChrome();
+      return;
+    }
+    this.roomMode = res.playMode === '2v2' ? '2v2' : 'coop';
+    this.selectedTeam = res.team === 'blue' ? 'blue' : 'red';
+    if (!window.NET.connected) {
+      /* 房主若選了單人，開局仍走離線；連線中以房間玩法為準 */
+    }
+    let msg = res.isHost
+      ? `已進入 #${res.roomCode}。這組房號目前還沒有其他人，你是房主。`
+      : `已加入房間 #${res.roomCode}。等房主開始即可。`;
+    if (res.switched) msg += res.team === 'blue' ? ' 紅隊已滿，已幫你改到藍隊。' : ' 藍隊已滿，已幫你改到紅隊。';
+    this.setMpStatus(msg);
+    const roomInput = document.getElementById('inp-room');
+    if (roomInput) roomInput.value = '';
+    this.renderRoster();
+  },
+
+  async copyRoomCode() {
+    const code = window.NET.roomCode || '';
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      this.setMpStatus(`已複製房號 ${code}。`);
+    } catch (_) {
+      this.setMpStatus(`房號是 ${code}，請手動告訴同學。`);
+    }
+  },
+
+  startSelectedMatch() {
+    window.SFX.ensure();
+    this.readNickname();
+    window.NET.characterId = this.selectedCharId;
+    try { localStorage.setItem('op64_char', this.selectedCharId); } catch (_) {}
+    this.activeDailyConfig = null;
+
+    if (window.NET.connected) {
+      if (!window.NET.isHost) {
+        this.setMpStatus('請等房主開始。不用按準備，空位會由 AI 補上。');
+        document.getElementById('mp-modal')?.classList.remove('hidden');
+        this.showToastBanner('請等房主開始對局。', 'info');
+        return;
+      }
+      const mode = window.NET.playMode === '2v2' ? '2v2' : 'coop';
+      this.selectedMode = mode;
+      this.roomMode = mode;
+      window.NET.markMatchStarted(this.selectedLevelId, mode);
+      window.NET.broadcastStartMatch({ levelId: this.selectedLevelId, playMode: mode });
+      this.launchMatch(this.selectedLevelId, mode, this.selectedCharId, null);
+      return;
+    }
+
+    this.launchMatch(this.selectedLevelId, this.selectedMode, this.selectedCharId, null);
+  },
+
+  onReconnectStatus(info) {
+    if (!info) return;
+    if (info.state === 'retrying') {
+      const sec = Math.max(1, Math.ceil((info.remain || 10000) / 1000));
+      this.setMpStatus(`連線不穩，約 ${sec} 秒內自動重試。房間不會解散。`);
+      if (!this._reconnectToast) {
+        this._reconnectToast = true;
+        this.showToastBanner('網絡不穩，10 秒內會自動重連，對局不會因此結束。', 'warn');
+      }
+      return;
+    }
+    this._reconnectToast = false;
+    if (info.state === 'restored') {
+      this.setMpStatus(`已重新連上房間 #${window.NET.roomCode}。`);
+      this.showToastBanner('已重新連線。', 'ok');
+      this.renderRoster();
+      return;
+    }
+    if (info.state === 'failed') {
+      this.showToastBanner(info.wasPlaying
+        ? '超過 10 秒仍連不上。你的位置會由 AI 接手，其他同學的對局繼續。'
+        : '超過 10 秒仍連不上，已離開房間。單人與 AI 仍可遊玩。', 'warn');
+      if (this.scene) this.scene.matchActive = false;
+      this.returnToLobby();
+      this.syncMpChrome();
+    }
+  },
+
+  notifySeatTaken() {
+    if (this._seatTakenNotified) return;
+    this._seatTakenNotified = true;
+    this.showToastBanner('連線中斷超過 10 秒，你的位置已由 AI 接手。其他同學的對局會繼續。', 'warn');
+    if (this.scene) this.scene.matchActive = false;
+    window.NET.phase = 'lobby';
+    window.NET.leaveRoom();
+    this.returnToLobby();
+    this.syncMpChrome();
+  },
+
   renderRoster() {
     const ul = document.getElementById('mp-roster');
     if (!ul) return;
+    if (window.NET.connected && !window.NET.isHost) {
+      const host = Object.values(window.NET.roster).slice().sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0))[0];
+      if (host && (host.playMode === 'coop' || host.playMode === '2v2')) this.roomMode = host.playMode;
+      const mine = window.NET.roster[window.NET.playerId];
+      if (mine && (mine.team === 'red' || mine.team === 'blue')) this.selectedTeam = mine.team;
+    }
     const members = Object.values(window.NET.roster);
-    if (!members.length) {
-      ul.innerHTML = '<li class="roster-empty">離線狀態：單人／雙人合作 AI／四人 2v2 AI 皆可直接開玩！</li>';
+    if (!window.NET.connected || !members.length) {
+      ul.innerHTML = '<li class="roster-empty">尚未加入房間。離線可直接玩單人、雙人 AI 合作、四人 2v2 AI 與每日挑戰。</li>';
+      this.syncMpChrome();
       return;
     }
-    ul.innerHTML = members.map((m) => `
+    const playing = members.filter((m) => m.phase === 'playing');
+    const pool = playing.length ? playing : members;
+    const hostId = pool.slice().sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0))[0]?.id;
+    ul.innerHTML = members.map((m) => {
+      const ch = window.RecipeLogic.getCharacterById(m.characterId);
+      const role = m.id === hostId ? '房主' : '隊員';
+      return `
       <li>
-        <span>${m.team === 'blue' ? '🔵' : '🔴'} <strong>${m.nickname}</strong> (${window.RecipeLogic.getCharacterById(m.characterId).name})</span>
-        <span class="roster-tag ${m.ready ? 'ready' : ''}">${m.ready ? 'READY' : '等待中'}</span>
-      </li>
-    `).join('');
+        <span>${m.team === 'blue' ? '🔵' : '🔴'} <strong>${m.nickname}</strong>（${ch.name}）</span>
+        <span class="roster-tag ${m.id === hostId ? 'host' : ''} ${m.ready ? 'ready' : ''}">${role}${m.ready ? ' · 已準備' : ''}</span>
+      </li>`;
+    }).join('');
+    this.syncMpChrome();
   },
 
   renderWalletAndDaily() {
@@ -2753,6 +3174,9 @@ window.UIController = {
   },
 
   returnToLobby() {
+    if (window.NET && window.NET.connected && window.NET.phase === 'playing' && !window.NET._closing) {
+      window.NET.markMatchEnded();
+    }
     if (this.scene) this.scene.matchActive = false;
     document.getElementById('hud-top-bar')?.classList.add('hidden');
     document.getElementById('hud-bottom-bar')?.classList.add('hidden');
