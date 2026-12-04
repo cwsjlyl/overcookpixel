@@ -2676,15 +2676,17 @@ window.UIController = {
       this.setMpStatus('已清除覆寫，之後會使用內建的課堂連線。');
     });
 
-    // 遊戲中 HUD 按鈕
+    // 遊戲中 HUD 按鈕（保留 64-Bit 生成圖示並切換靜音／無光狀態）
     document.getElementById('btn-mute')?.addEventListener('click', (e) => {
       window.SFX.muted = !window.SFX.muted;
-      e.currentTarget.textContent = window.SFX.muted ? '🔇' : '🔊';
+      e.currentTarget.classList.toggle('is-off', window.SFX.muted);
     });
     document.getElementById('btn-light')?.addEventListener('click', (e) => {
       if (!this.scene) return;
       const on = this.scene.toggleLighting();
-      e.currentTarget.innerHTML = on ? '✨<span class="btn-lbl"> 光影</span>' : '🌙<span class="btn-lbl"> 無光</span>';
+      e.currentTarget.classList.toggle('is-off', !on);
+      const lbl = e.currentTarget.querySelector('.btn-lbl');
+      if (lbl) lbl.textContent = on ? '光影' : '無光';
     });
     document.getElementById('btn-recipes-toggle')?.addEventListener('click', () => {
       document.getElementById('recipe-drawer')?.classList.toggle('hidden');
@@ -3036,7 +3038,7 @@ window.UIController = {
   renderWalletAndDaily() {
     const coins = window.ShopManager.getCoins();
     const wEl = document.getElementById('lobby-wallet-coins');
-    if (wEl) wEl.textContent = `🪙 ${coins} 金幣`;
+    if (wEl) wEl.textContent = `${coins} 金幣`;
     const swEl = document.getElementById('shop-wallet-coins');
     if (swEl) swEl.textContent = `🪙 目前金庫：${coins} 金幣`;
 

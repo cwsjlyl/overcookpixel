@@ -10,15 +10,15 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>🍳</text></svg>">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <title>OVERPIXEL! 64 — 64-Bit Hi-Bit 廚房大冒險</title>
-  <link rel="stylesheet" href="css/style.css?v=20261204m">
+  <link rel="stylesheet" href="css/style.css?v=20261204u">
   <script defer src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script defer src="js/levels.js?v=20261204m"></script>
-  <script defer src="js/audio.js?v=20261204m"></script>
-  <script defer src="js/assets.js?v=20261204m"></script>
-  <script defer src="js/net-config.js?v=20261204m"></script>
-  <script defer src="js/network.js?v=20261204m"></script>
-  <script defer src="js/game.js?v=20261204m"></script>
+  <script defer src="js/levels.js?v=20261204u"></script>
+  <script defer src="js/audio.js?v=20261204u"></script>
+  <script defer src="js/assets.js?v=20261204u"></script>
+  <script defer src="js/net-config.js?v=20261204u"></script>
+  <script defer src="js/network.js?v=20261204u"></script>
+  <script defer src="js/game.js?v=20261204u"></script>
 </head>
 <body>
 <div id="app-shell">
@@ -43,10 +43,10 @@
       </section>
 
       <nav class="hud-actions" aria-label="遊戲控制按鈕">
-        <button type="button" class="hud-btn" id="btn-recipes-toggle" title="食譜圖鑑" aria-label="食譜">📖<span class="btn-lbl"> 食譜</span></button>
-        <button type="button" class="hud-btn" id="btn-light" title="切換光影" aria-label="光影">✨<span class="btn-lbl"> 光影</span></button>
-        <button type="button" class="hud-btn" id="btn-mute" title="開關音效" aria-label="音效">🔊</button>
-        <button type="button" class="hud-btn warn" id="btn-back-menu" title="返回主選單" aria-label="主選單">🏠<span class="btn-lbl"> 選單</span></button>
+        <button type="button" class="hud-btn icon-btn" id="btn-recipes-toggle" title="食譜圖鑑" aria-label="食譜"><span class="ui-ic ic-recipe"></span><span class="btn-lbl">食譜</span></button>
+        <button type="button" class="hud-btn icon-btn" id="btn-light" title="切換光影" aria-label="光影"><span class="ui-ic ic-light"></span><span class="btn-lbl">光影</span></button>
+        <button type="button" class="hud-btn icon-btn" id="btn-mute" title="開關音效" aria-label="音效"><span class="ui-ic ic-audio"></span></button>
+        <button type="button" class="hud-btn icon-btn warn" id="btn-back-menu" title="返回主選單" aria-label="主選單"><span class="ui-ic ic-home"></span><span class="btn-lbl">選單</span></button>
       </nav>
     </div>
 
@@ -88,29 +88,32 @@
     <div id="recipe-drawer-body" class="drawer-body"></div>
   </aside>
 
-  <!-- MAIN MENU: 3-STEP CONSOLE LOBBY (1.模式選擇 → 2.9角色外形 → 3.4餐廳關卡) -->
-  <section id="level-select-screen" class="overlay-backdrop" aria-label="主畫面與遊戲設定大廳">
+  <!-- MAIN MENU: 3-STEP CONSOLE LOBBY (64-Bit 生成廚房背景 + 遊戲按鈕圖示) -->
+  <section id="level-select-screen" class="overlay-backdrop lobby-hero-bg" aria-label="主畫面與遊戲設定大廳">
     <div class="lobby-shell">
       <div class="lobby-topbar">
         <div class="brand-wrap">
-          <h1 class="brand-title">🍳 OVERPIXEL! 64：奇幻主廚大亂鬥</h1>
+          <h1 class="brand-title"><span class="ui-ic ic-solo brand-emblem"></span> OVERPIXEL! 64：奇幻主廚大亂鬥</h1>
           <p class="brand-sub">64-Bit Hi-Bit HD-2D · 全觸控 A* 自動尋路 · 9 位奇幻角色 · 4 大特色餐廳</p>
         </div>
         <div class="topbar-right">
           <span class="asset-pill" id="asset-status-badge">⏳ 載入 64-Bit 圖集中...</span>
-          <span class="wallet-pill" id="lobby-wallet-coins">🪙 100 金幣</span>
-          <button type="button" class="btn-shop" id="btn-open-shop">🏪 廚具商店</button>
-          <button type="button" class="btn-lb" id="btn-open-lb">🏆 排行榜</button>
-          <button type="button" class="btn-mp" id="btn-open-mp">🌐 多人連線</button>
+          <span class="wallet-pill"><span class="ui-ic ic-coin sm"></span><span id="lobby-wallet-coins">100 金幣</span></span>
+          <button type="button" class="btn-shop arcade-btn-gold" id="btn-open-shop"><span class="ui-ic ic-shop sm"></span> 廚具商店</button>
+          <button type="button" class="btn-lb arcade-btn-wood" id="btn-open-lb"><span class="ui-ic ic-trophy sm"></span> 排行榜</button>
+          <button type="button" class="btn-mp arcade-btn-blue" id="btn-open-mp"><span class="ui-ic ic-globe sm"></span> 多人連線</button>
         </div>
       </div>
 
       <!-- 📅 每日挑戰賽專屬橫幅 (#10) -->
       <div class="daily-challenge-banner">
-        <div id="daily-banner-info" class="daily-banner-info">
-          <strong>📅 載入今日挑戰賽...</strong>
+        <div class="daily-left">
+          <span class="ui-ic ic-daily md"></span>
+          <div id="daily-banner-info" class="daily-banner-info">
+            <strong>📅 載入今日挑戰賽...</strong>
+          </div>
         </div>
-        <button type="button" class="btn-daily-go" id="btn-start-daily">⚡ 立即參加今日挑戰</button>
+        <button type="button" class="btn-daily-go arcade-btn-gold" id="btn-start-daily">▶ 立即參加今日挑戰</button>
       </div>
 
       <!-- 3 步驟導覽列 -->
@@ -124,21 +127,21 @@
       <div class="lobby-step-pane" data-step="1">
         <div class="mode-cards-grid">
           <button type="button" class="mode-card selected" data-mode="solo">
-            <div class="mode-emoji">🧑‍🍳</div>
+            <div class="mode-emblem-wrap"><span class="ui-ic ic-solo lg"></span></div>
             <h3>單人遊戲 (1P Solo)</h3>
             <p>獨自掌管整座 64-Bit 廚房，按右上角客人點餐順序出菜，挑戰連擊 FEVER 與三星主廚！</p>
             <span class="mode-tag">個人闖關 · 自由節奏</span>
           </button>
 
           <button type="button" class="mode-card" data-mode="coop">
-            <div class="mode-emoji">🤝</div>
+            <div class="mode-emblem-wrap"><span class="ui-ic ic-coop lg"></span></div>
             <h3>雙人合作遊戲 (2P Co-op)</h3>
             <p>兩位主廚在同一個廚房分工。離線有 AI 搭檔；連線按「建立房間」取得 4 位房號，同學輸入即可加入（最多 2 位真人）。</p>
             <span class="mode-tag">2 人同廚協力</span>
           </button>
 
           <button type="button" class="mode-card" data-mode="2v2">
-            <div class="mode-emoji">⚔️</div>
+            <div class="mode-emblem-wrap"><span class="ui-ic ic-2v2 lg"></span></div>
             <h3>四人遊戲 (2v2 紅藍對戰)</h3>
             <p>紅隊 2 人 vs 藍隊 2 人。離線由 AI 補滿；連線最多 4 位真人（每隊 2 人），空位一樣由 AI 補上。房主不必等全員準備即可開始。</p>
             <span class="mode-tag">4 人組隊 · 紅藍 2v2</span>
@@ -147,7 +150,7 @@
 
         <div class="step-footer-row">
           <div class="touch-guide-mini">💡 提示：點擊任何食材箱、砧板、鍋具、老鼠或積水，角色會自動 A* 尋路前往處理！</div>
-          <button type="button" class="btn-primary-lg" id="btn-to-step-2">下一步：選擇角色外形 →</button>
+          <button type="button" class="btn-primary-lg arcade-btn-gold" id="btn-to-step-2">下一步：選擇角色外形 →</button>
         </div>
       </div>
 
@@ -155,8 +158,8 @@
       <div class="lobby-step-pane hidden" data-step="2">
         <div id="char-cards-grid" class="char-cards-grid"></div>
         <div class="step-footer-row">
-          <button type="button" class="btn-secondary" id="btn-back-step-1">← 返回選擇模式</button>
-          <button type="button" class="btn-primary-lg" id="btn-to-step-3">下一步：選擇餐廳關卡 →</button>
+          <button type="button" class="btn-secondary arcade-btn-wood" id="btn-back-step-1">← 返回選擇模式</button>
+          <button type="button" class="btn-primary-lg arcade-btn-gold" id="btn-to-step-3">下一步：選擇餐廳關卡 →</button>
         </div>
       </div>
 
@@ -164,8 +167,8 @@
       <div class="lobby-step-pane hidden" data-step="3">
         <div id="level-cards-grid" class="level-cards-grid"></div>
         <div class="step-footer-row">
-          <button type="button" class="btn-secondary" id="btn-back-step-2">← 返回選擇角色</button>
-          <button type="button" class="btn-primary-lg" id="btn-start-game">▶ 開工！進入【傳統餐廳】</button>
+          <button type="button" class="btn-secondary arcade-btn-wood" id="btn-back-step-2">← 返回選擇角色</button>
+          <button type="button" class="btn-primary-lg arcade-btn-gold" id="btn-start-game">▶ 開工！進入【傳統餐廳】</button>
         </div>
       </div>
 
