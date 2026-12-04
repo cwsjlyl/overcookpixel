@@ -1,44 +1,81 @@
 /**
- * Supabase Realtime 多人連線架構（Presence + Host-Authoritative + 自適應 20Hz/15Hz Broadcast）
+ * OVERPIXEL! 64 — Supabase Realtime v2 事件驅動多人連線管理器
+ * 支援模式：
+ *  - 'solo': 單人闖關
+ *  - 'coop': Supabase 雙人合作同廚
+ *  - 'versus': 1v1 分邊對戰（紅藍對稱廚房，支援 Supabase 連線或單機 AI 對手）
+ *
+ * 連線優化（點擊移動優勢）：
+ *  - 僅在點擊尋路目標變更時廣播 { playerId, targetTileX, targetTileY, heldItem }
+ *  - 工作台互動採 Host-Authoritative 統一裁決並廣播 STATION_STATE_SYNC，杜絕競態複製/消失 Bug
  */
 class MultiplayerManager {
   constructor() {
     this.client = null;
     this.channel = null;
-    this.mode = 'local'; // 'local' | 'online'
-    this.playerId = 'p_' + Math.random().toString(36).slice(2, 9);
-    this.nickname = 'Chef_Master';
-    this.roomCode = '8824';
+    this.connected = false;
+    this.playMode = 'solo'; // 'solo' | 'coop' | '2v2'
+    this.levelId = 'level1';
+    this.characterId = localStorage.getItem('op64_char') || 'chef_male';
+    this.playerId = 'chef_' + Math.random().toString(36).slice(2, 9);
+    this.nickname = localStorage.getItem('op64_nick') || 'Chef_Master';
+    this.roomCode = localStorage.getItem('op64_room') || '8824';
     this.team = 'red';
     this.ready = false;
     this.joinedAt = Date.now();
     this.isHost = true;
     this.roster = {};
-    this.lastPosSent = 0;
     this.scene = null;
+    this.lastMoveBroadcast = 0;
+
     this.onRosterChanged = null;
     this.onStartMatch = null;
+    this.onStatusChanged = null;
   }
 
-  async connect(url, anonKey, nickname, roomCode, team) {
+  saveCredentials(url, anonKey, nickname, roomCode) {
+    try {
+      if (url !== undefined) localStorage.setItem('op64_sb_url', url.trim());
+      if (anonKey !== undefined) localStorage.setItem('op64_sb_key', anonKey.trim());
+      if (nickname !== undefined) localStorage.setItem('op64_nick', nickname.trim() || 'Chef');
+      if (roomCode !== undefined) localStorage.setItem('op64_room', roomCode.trim() || '8824');
+    } catch (_) {}
+  }
+
+  loadSavedCredentials() {
+    return {
+      url: localStorage.getItem('op64_sb_url') || '',
+      key: localStorage.getItem('op64_sb_key') || '',
+      nickname: localStorage.getItem('op64_nick') || 'Chef_Master',
+      roomCode: localStorage.getItem('op64_room') || '8824'
+    };
+  }
+
+  async connect(url, anonKey, nickname, roomCode, team, playMode, levelId) {
     this.disconnect();
-    this.nickname = nickname || 'Chef';
-    this.roomCode = roomCode || '8824';
-    this.team = team;
+    this.nickname = (nickname || 'Chef').trim().slice(0, 14);
+    this.roomCode = (roomCode || '8824').trim().slice(0, 4);
+    this.team = team || 'red';
+    this.playMode = playMode || 'coop';
+    this.levelId = levelId || 'level1';
     this.joinedAt = Date.now();
+    this.saveCredentials(url, anonKey, this.nickname, this.roomCode);
 
     if (!url || !anonKey || !window.supabase) {
-      this.mode = 'local';
+      this.connected = false;
       this.isHost = true;
-      return { ok: false, reason: '未填寫 Supabase 憑證，已維持單機雙人對戰模式' };
+      return {
+        ok: false,
+        reason: '未填寫 Supabase 憑證，可直接使用單人闖關或 1v1 單機 AI 對戰模式！'
+      };
     }
 
     try {
       this.client = window.supabase.createClient(url.trim(), anonKey.trim(), {
-        realtime: { params: { eventsPerSecond: 40 } }
+        realtime: { params: { eventsPerSecond: 30 } }
       });
 
-      this.channel = this.client.channel(`overpixel_room_${this.roomCode}`, {
+      this.channel = this.client.channel(`overpixel64_room_${this.roomCode}`, {
         config: {
           broadcast: { self: false },
           presence: { key: this.playerId }
@@ -52,61 +89,65 @@ class MultiplayerManager {
           let earliest = Infinity;
           let hostId = this.playerId;
 
-          Object.keys(state).forEach((key) => {
-            const entry = state[key][0];
+          Object.keys(state).forEach((k) => {
+            const entry = state[k][0];
             if (entry) {
-              this.roster[key] = entry;
+              this.roster[k] = entry;
               if (entry.joinedAt < earliest) {
                 earliest = entry.joinedAt;
-                hostId = key;
+                hostId = k;
               }
             }
           });
           this.isHost = hostId === this.playerId;
           if (this.onRosterChanged) this.onRosterChanged();
         })
-        .on('broadcast', { event: 'pos' }, ({ payload }) => {
-          if (this.scene && payload && payload.id !== this.playerId) {
-            this.scene.onRemotePlayerPos(payload);
+        .on('broadcast', { event: 'MOVE_TARGET' }, ({ payload }) => {
+          if (this.scene && payload && payload.playerId !== this.playerId) {
+            this.scene.onRemoteMoveTarget(payload);
           }
         })
-        .on('broadcast', { event: 'station_req' }, ({ payload }) => {
-          if (this.isHost && this.scene) {
+        .on('broadcast', { event: 'STATION_ACTION_REQ' }, ({ payload }) => {
+          if (this.isHost && this.scene && payload) {
             this.scene.handleHostStationRequest(payload);
           }
         })
-        .on('broadcast', { event: 'world_sync' }, ({ payload }) => {
-          if (!this.isHost && this.scene) {
-            this.scene.applyHostWorldSync(payload);
+        .on('broadcast', { event: 'STATION_STATE_SYNC' }, ({ payload }) => {
+          if (!this.isHost && this.scene && payload) {
+            this.scene.applyStationStateSync(payload);
           }
         })
-        .on('broadcast', { event: 'start_game' }, ({ payload }) => {
-          if (this.onStartMatch) this.onStartMatch(payload);
-        })
-        .on('broadcast', { event: 'sabotage' }, ({ payload }) => {
-          if (this.scene) this.scene.applySabotage(payload.targetTeam, payload.kind, false);
+        .on('broadcast', { event: 'START_MATCH' }, ({ payload }) => {
+          if (this.onStartMatch && payload) {
+            this.onStartMatch(payload);
+          }
         });
 
       const status = await new Promise((resolve) => {
+        const timeout = setTimeout(() => resolve('TIMED_OUT'), 9000);
         this.channel.subscribe(async (st) => {
           if (st === 'SUBSCRIBED') {
+            clearTimeout(timeout);
             await this.trackPresence();
             resolve('SUBSCRIBED');
           } else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') {
+            clearTimeout(timeout);
             resolve(st);
           }
         });
       });
 
       if (status === 'SUBSCRIBED') {
-        this.mode = 'online';
+        this.connected = true;
+        if (this.onStatusChanged) this.onStatusChanged(true);
         return { ok: true };
       }
-      this.mode = 'local';
-      return { ok: false, reason: `連線狀態: ${status}` };
+
+      this.disconnect();
+      return { ok: false, reason: `連線逾時或失敗 (${status})` };
     } catch (err) {
-      this.mode = 'local';
-      return { ok: false, reason: err.message || '連線失敗' };
+      this.disconnect();
+      return { ok: false, reason: err.message || 'Supabase 連線異常' };
     }
   }
 
@@ -116,38 +157,71 @@ class MultiplayerManager {
       id: this.playerId,
       nickname: this.nickname,
       team: this.team,
+      characterId: this.characterId,
       ready: this.ready,
+      playMode: this.playMode,
+      levelId: this.levelId,
       joinedAt: this.joinedAt
     });
   }
 
-  sendPosSync(chefData) {
-    if (this.mode !== 'online' || !this.channel) return;
+  sendMoveTarget(payload, force = false) {
+    if (!this.connected || !this.channel) return;
     const now = performance.now();
-    // 雙人 20Hz (50ms)；3~4 人同場自動切換為 15Hz (66ms) 避免超過免費版訊息額度
-    const playerCount = Object.keys(this.roster).length;
-    const intervalMs = playerCount > 2 ? 66 : 50;
-    if (now - this.lastPosSent < intervalMs) return;
-    this.lastPosSent = now;
+    if (!force && now - this.lastMoveBroadcast < 75) return;
+    this.lastMoveBroadcast = now;
     this.channel.send({
       type: 'broadcast',
-      event: 'pos',
-      payload: { id: this.playerId, ...chefData }
+      event: 'MOVE_TARGET',
+      payload: { playerId: this.playerId, ...payload }
     });
   }
 
-  broadcast(event, payload) {
-    if (this.mode !== 'online' || !this.channel) return;
-    this.channel.send({ type: 'broadcast', event, payload });
+  sendStationRequest(stationIdx, heldItem, actionKind = 'interact') {
+    if (!this.connected || !this.channel) return;
+    this.channel.send({
+      type: 'broadcast',
+      event: 'STATION_ACTION_REQ',
+      payload: {
+        playerId: this.playerId,
+        team: this.team,
+        stationIdx,
+        heldItem,
+        actionKind
+      }
+    });
+  }
+
+  broadcastStationSync(snapshot) {
+    if (!this.connected || !this.channel || !this.isHost) return;
+    this.channel.send({
+      type: 'broadcast',
+      event: 'STATION_STATE_SYNC',
+      payload: snapshot
+    });
+  }
+
+  broadcastStartMatch(config) {
+    if (!this.connected || !this.channel) return;
+    this.channel.send({
+      type: 'broadcast',
+      event: 'START_MATCH',
+      payload: config
+    });
   }
 
   disconnect() {
     if (this.channel && this.client) {
-      this.client.removeChannel(this.channel);
+      try {
+        this.client.removeChannel(this.channel);
+      } catch (_) {}
     }
     this.channel = null;
-    this.mode = 'local';
+    this.client = null;
+    this.connected = false;
     this.isHost = true;
+    this.roster = {};
+    if (this.onStatusChanged) this.onStatusChanged(false);
   }
 }
 
