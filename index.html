@@ -10,61 +10,49 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>🍳</text></svg>">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <title>OVERPIXEL! 64 — 64-Bit Hi-Bit 廚房大冒險</title>
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=20261204m">
   <script defer src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script defer src="js/levels.js"></script>
-  <script defer src="js/audio.js"></script>
-  <script defer src="js/assets.js"></script>
-  <script defer src="js/net-config.js"></script>
-  <script defer src="js/network.js"></script>
-  <script defer src="js/game.js"></script>
+  <script defer src="js/levels.js?v=20261204m"></script>
+  <script defer src="js/audio.js?v=20261204m"></script>
+  <script defer src="js/assets.js?v=20261204m"></script>
+  <script defer src="js/net-config.js?v=20261204m"></script>
+  <script defer src="js/network.js?v=20261204m"></script>
+  <script defer src="js/game.js?v=20261204m"></script>
 </head>
 <body>
 <div id="app-shell">
-  <!-- TOP HUD BAR：左側計分＋控制鈕 ｜ 右上角：客人點餐 FIFO 佇列 -->
+  <!-- TOP HUD BAR（手機極簡單列圖案化：左側分數＆快捷圖示 ｜ 右側客人點餐圖卡） -->
   <header id="hud-top-bar" class="hidden" aria-label="遊戲上方狀態與客人點餐列">
     <div class="hud-left-cluster">
       <section class="scoreboard-pill" aria-label="分數與時間">
         <div id="hud-solo-scores" class="solo-score-row">
-          <div class="metric-box">
-            <span class="metric-label">分數</span>
-            <span class="metric-val gold" id="hud-score">0</span>
-          </div>
-          <div class="metric-box">
-            <span class="metric-label">金幣</span>
-            <span class="metric-val" id="hud-coins">0</span>
-          </div>
-          <div class="metric-box">
-            <span class="metric-label">連擊</span>
-            <span class="metric-val cyan" id="hud-combo">x1</span>
-          </div>
-          <div class="metric-box">
-            <span class="metric-label">星級</span>
-            <span class="metric-val stars" id="hud-stars">☆☆☆</span>
-          </div>
+          <div class="metric-inline" title="分數"><span class="m-ic">🏆</span><strong class="metric-val gold" id="hud-score">0</strong></div>
+          <div class="metric-inline hide-xs" title="金幣"><span class="m-ic">🪙</span><strong class="metric-val" id="hud-coins">0</strong></div>
+          <div class="metric-inline" title="連擊"><span class="m-ic">🔥</span><strong class="metric-val cyan" id="hud-combo">x1</strong></div>
+          <div class="metric-inline hide-sm" title="星級"><strong class="metric-val stars" id="hud-stars">☆☆☆</strong></div>
         </div>
 
         <div id="hud-versus-scores" class="versus-score-row hidden">
-          <div class="vs-team red">紅隊 <strong id="hud-red-score">0</strong></div>
-          <span class="vs-sep">VS</span>
-          <div class="vs-team blue">藍隊 <strong id="hud-blue-score">0</strong></div>
+          <div class="vs-team red">🔴<strong id="hud-red-score">0</strong></div>
+          <span class="vs-sep">:</span>
+          <div class="vs-team blue">🔵<strong id="hud-blue-score">0</strong></div>
         </div>
 
         <div class="clock-badge" id="hud-clock">03:00</div>
       </section>
 
       <nav class="hud-actions" aria-label="遊戲控制按鈕">
-        <button type="button" class="hud-btn" id="btn-recipes-toggle">📖 食譜</button>
-        <button type="button" class="hud-btn" id="btn-light">✨ 光影</button>
-        <button type="button" class="hud-btn" id="btn-mute">🔊</button>
-        <button type="button" class="hud-btn warn" id="btn-back-menu">🏠 主選單</button>
+        <button type="button" class="hud-btn" id="btn-recipes-toggle" title="食譜圖鑑" aria-label="食譜">📖<span class="btn-lbl"> 食譜</span></button>
+        <button type="button" class="hud-btn" id="btn-light" title="切換光影" aria-label="光影">✨<span class="btn-lbl"> 光影</span></button>
+        <button type="button" class="hud-btn" id="btn-mute" title="開關音效" aria-label="音效">🔊</button>
+        <button type="button" class="hud-btn warn" id="btn-back-menu" title="返回主選單" aria-label="主選單">🏠<span class="btn-lbl"> 選單</span></button>
       </nav>
     </div>
 
-    <!-- 右上角：客人點餐佇列（依點餐先後次序由左至右顯示） -->
+    <!-- 右上角：客人點餐圖案佇列（依序由左至右，點卡可看食譜） -->
     <section class="customer-orders-wrap" aria-label="右上角客人點餐區">
-      <div class="orders-caption">🛎️ 客人點餐 (依序出菜) <span id="hud-fever-pill" class="fever-pill hidden">🔥 FEVER</span></div>
+      <span id="hud-fever-pill" class="fever-pill hidden">🔥×1.5</span>
       <div id="order-queue"></div>
     </section>
   </header>
@@ -73,12 +61,12 @@
   <main id="game-viewport" aria-label="64-Bit 廚房遊戲視窗"></main>
   <div id="hd2d-postfx" aria-hidden="true"></div>
 
-  <!-- 醒目中文動作解釋／錯誤提示橫幅（位於底欄上方，100% 清晰不被頂邊裁切） -->
+  <!-- 醒目精簡動作／錯誤回饋橫幅 -->
   <div id="hud-feedback-toast" class="feedback-toast" role="status" aria-live="polite"></div>
 
-  <!-- BOTTOM SMART HINT BAR -->
+  <!-- BOTTOM SMART ICON HINT BAR -->
   <footer id="hud-bottom-bar" class="hidden" aria-label="手持物與操作提示">
-    <div class="held-hint-pill" id="hud-held-hint">👆 點擊食材箱、工作台或突發老鼠／積水即可自動尋路並處理</div>
+    <div class="held-hint-pill" id="hud-held-hint">👆 點食材箱拿料 ｜ 🐭🌊 點危機清理</div>
   </footer>
 
   <!-- PORTRAIT ORIENTATION GUARD -->

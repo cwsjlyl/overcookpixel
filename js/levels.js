@@ -566,32 +566,43 @@ window.RecipeLogic = {
 
   getItemLabel(itemObj, levelData) {
     if (!itemObj) return '空手';
-    if (itemObj.kind === 'dirty_plate') return '髒碟子 → 點擊洗碗槽清洗 (2s)';
-    if (itemObj.kind === 'burnt') return '焦黑食物 → 點擊垃圾桶丟棄';
+    if (itemObj.kind === 'dirty_plate') return '髒碟 ➔ 🫧 洗碗槽';
+    if (itemObj.kind === 'burnt') return '焦黑物 ➔ 🗑️ 垃圾桶';
     if (itemObj.kind === 'raw_pizza') {
-      if (this.resolveRawPizzaOutput(itemObj)) return '✨ 生薄餅組好 → 點擊柴火焗爐烤熟 (5s)';
+      if (this.resolveRawPizzaOutput(itemObj)) return '生薄餅 ➔ 🔥 焗爐(5s)';
       return `生薄餅 [${itemObj.parts.map((id) => window.ITEMS_META[id]?.badge || id).join('+')}]`;
     }
     if (itemObj.kind === 'raw_dimsum') {
-      return '✨ 生點心包好 → 點擊竹蒸籠蒸熟 (4.5s)';
+      return '生點心 ➔ ♨️ 竹蒸籠(4.5s)';
     }
     if (itemObj.kind === 'item') {
       const m = window.ITEMS_META[itemObj.id];
       if (!m) return itemObj.id;
-      if (m.chopTo) return `${m.name} → 點擊砧板切菜 (2.5s)`;
-      if (m.cookIn === 'stove') return `${m.name} → 點擊平底鍋煎熟 (4s)`;
-      if (m.cookIn === 'fryer') return `${m.name} → 點擊炸爐油炸 (4s)`;
-      if (m.cookIn === 'rice_cooker') return `${m.name} → 點擊電飯煲煮熟 (4s)`;
-      if (m.cookIn === 'wok') return `${m.name} → 點擊大火鑊快炒 (4s)`;
-      if (m.dimsumBase) return `${m.name} → 放工作台加叉燒丁或蝦仁包成點心`;
-      return `${m.name} → 點擊乾淨碟子裝盤`;
+      if (m.chopTo) return `${m.badge} ➔ 🔪 砧板`;
+      if (m.cookIn === 'stove') return `${m.badge} ➔ 🍳 平底鍋`;
+      if (m.cookIn === 'fryer') return `${m.badge} ➔ 🍟 炸爐`;
+      if (m.cookIn === 'rice_cooker') return `${m.badge} ➔ 🍚 電飯煲`;
+      if (m.cookIn === 'wok') return `${m.badge} ➔ 🥘 大火鑊`;
+      if (m.dimsumBase) return `${m.badge} ➔ ➕叉燒/蝦仁`;
+      return `${m.badge} ➔ 🍽️ 裝碟`;
     }
     if (itemObj.kind === 'plate') {
-      if (!itemObj.ingredients.length) return '乾淨碟子 → 點擊熟食或配料裝碟';
+      if (!itemObj.ingredients.length) return '乾淨碟 ➔ 🍽️ 盛裝食材';
       const done = levelData ? this.matchCompletedRecipe(itemObj, levelData) : null;
-      if (done) return `✨ ${done.name} 已完成 → 點擊金色出菜口上菜！`;
-      return `組裝中 [${itemObj.ingredients.map((id) => window.ITEMS_META[id]?.badge || id).join('+')}]`;
+      if (done) return `${done.name} ➔ 🛎️ 出菜口！`;
+      return `組裝 [${itemObj.ingredients.map((id) => window.ITEMS_META[id]?.badge || id).join('+')}]`;
     }
+    return '';
+  },
+
+  // 取得菜式專屬處理設備圖示（用於極簡圖案訂單卡）
+  getRecipeProcessIcon(recipe) {
+    if (!recipe) return '';
+    if (recipe.rawParts) {
+      if (recipe.rawParts.includes('dough_flat')) return '🔥'; // 焗爐
+      if (recipe.rawParts.includes('dimsum_wrapper')) return '♨️'; // 竹蒸籠
+    }
+    if (recipe.ingredients.includes('fries_cooked') || recipe.ingredients.includes('tempura_cooked')) return '🍟';
     return '';
   },
 

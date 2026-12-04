@@ -1430,7 +1430,7 @@ class KitchenScene extends Phaser.Scene {
       this.updateChef(chef, dt);
     }
 
-    if (window.NET.isHost && !window.NET.isReconnecting()) {
+    if (window.NET.isHost && !(window.NET.isReconnecting && window.NET.isReconnecting())) {
       for (const ai of this.aiChefs) {
         this.updateAIChef(ai, dt);
       }
@@ -2684,9 +2684,13 @@ window.UIController = {
     document.getElementById('btn-light')?.addEventListener('click', (e) => {
       if (!this.scene) return;
       const on = this.scene.toggleLighting();
-      e.currentTarget.textContent = on ? '✨ 光影' : '🌙 無光';
+      e.currentTarget.innerHTML = on ? '✨<span class="btn-lbl"> 光影</span>' : '🌙<span class="btn-lbl"> 無光</span>';
     });
     document.getElementById('btn-recipes-toggle')?.addEventListener('click', () => {
+      document.getElementById('recipe-drawer')?.classList.toggle('hidden');
+    });
+    // 點擊右上角任一張客人訂單卡也可直接開關食譜圖解！
+    document.getElementById('order-queue')?.addEventListener('click', () => {
       document.getElementById('recipe-drawer')?.classList.toggle('hidden');
     });
     document.getElementById('btn-close-recipe-drawer')?.addEventListener('click', () => {
@@ -3159,14 +3163,24 @@ window.UIController = {
   populateRecipeDrawer(lv) {
     const body = document.getElementById('recipe-drawer-body');
     if (!body) return;
+    const RL = window.RecipeLogic;
     body.innerHTML = lv.recipes.map((r) => {
       const iconUrl = window.IconDataUrls[r.sprite] || '';
+      const displayIngs = r.rawParts ? r.rawParts : r.ingredients;
+      const procIcon = RL.getRecipeProcessIcon(r);
+      const ingFlow = displayIngs.map((id) => {
+        const m = window.ITEMS_META[id];
+        const u = m ? (window.IconDataUrls[m.sprite] || '') : '';
+        return `<span class="drawer-ing-chip">${u ? `<img src="${u}" alt="${m?.badge || ''}">` : ''}${m?.badge || id}</span>`;
+      }).join('<span class="flow-plus">+</span>');
+      const procHtml = procIcon ? `<span class="flow-arrow">➔</span><span class="flow-proc">${procIcon}</span>` : '';
       return `
         <div class="drawer-recipe-card">
-          ${iconUrl ? `<img src="${iconUrl}" alt="${r.name}">` : ''}
-          <div>
-            <strong>${r.name}</strong> <span class="pts">+${r.points}分</span>
-            <p>${r.stepSummary}</p>
+          ${iconUrl ? `<img class="drawer-dish-img" src="${iconUrl}" alt="${r.name}">` : ''}
+          <div class="drawer-recipe-main">
+            <div class="drawer-recipe-title"><strong>${r.name}</strong> <span class="pts">+${r.points}</span></div>
+            <div class="drawer-ing-flow">${ingFlow}${procHtml}<span class="flow-arrow">➔</span><span>🍽️</span></div>
+            <p class="drawer-step-sub">${r.stepSummary}</p>
           </div>
         </div>
       `;
@@ -3211,7 +3225,7 @@ window.UIController = {
     if (feverEl) {
       const active = state.feverTimer > 0;
       feverEl.classList.toggle('hidden', !active);
-      if (active) feverEl.textContent = `🔥 FEVER ×1.5 (${Math.ceil(state.feverTimer)}s)`;
+      if (active) feverEl.textContent = `🔥×1.5 ${Math.ceil(state.feverTimer)}s`;
     }
 
     if (state.playMode === '2v2') {
@@ -3227,40 +3241,61 @@ window.UIController = {
 
     const hintEl = document.getElementById('hud-held-hint');
     if (hintEl) {
-      const lbl = window.RecipeLogic.getItemLabel(state.heldItem, state.level);
-      hintEl.textContent = state.heldItem ? `✋ 手持：${lbl}` : '👆 點擊食材箱、工作台或突發老鼠／積水即可自動尋路並處理';
+      const heldKey = state.heldItem ? JSON.stringify(state.heldItem) : '';
+      if (heldKey !== this._lastHeldKey) {
+        this._lastHeldKey = heldKey;
+        if (state.heldItem) {
+          const spKey = window.RecipeLogic.getItemSpriteKey(state.heldItem, state.level);
+          const spUrl = window.IconDataUrls[spKey] || '';
+          const lbl = window.RecipeLogic.getItemLabel(state.heldItem, state.level);
+          hintEl.innerHTML = `${spUrl ? `<img class="hint-item-ic" src="${spUrl}" alt="">` : '✋ '}<span>${lbl}</span>`;
+        } else {
+          hintEl.textContent = '👆 點食材箱拿料 ｜ 🐭🌊 點危機清理 ｜ 點右上訂單看食譜';
+        }
+      }
     }
 
-    // 右上角客人點餐佇列（嚴格按 FIFO 先後次序顯示）
+    // 右上角客人點餐圖案佇列（極簡圖示化 + FIFO 次序，手機一眼即懂！）
     const qEl = document.getElementById('order-queue');
     if (!qEl) return;
     const hash = state.orders.map((o) => `${o.uid}:${Math.ceil(o.timeLeft)}`).join('|');
     if (hash === this.lastOrdersHash) return;
     this.lastOrdersHash = hash;
 
+    const RL = window.RecipeLogic;
     qEl.innerHTML = state.orders.map((o, idx) => {
       const pct = Math.max(0, Math.min(100, (o.timeLeft / o.maxTime) * 100));
       const barCol = pct > 55 ? '#22c55e' : pct > 28 ? '#f59e0b' : '#ef4444';
       const mood = pct > 60 ? '😄' : pct > 30 ? '🙂' : '😰';
       const iconUrl = window.IconDataUrls[o.sprite] || '';
+      const rec = state.level.recipes.find((r) => r.id === o.recipeId);
       const displayIngs = o.rawParts ? o.rawParts : o.ingredients;
-      const badges = displayIngs.map((id) => `<span class="ing-pill">${window.ITEMS_META[id]?.badge || id}</span>`).join('');
-      const custLabel = o.isVip ? `👑 VIP評論家#${o.uid}` : `${o.avatar} 客人#${o.uid} ${mood}`;
+      const procIcon = RL.getRecipeProcessIcon(rec);
+
+      const ingIconsHtml = displayIngs.map((id) => {
+        const meta = window.ITEMS_META[id];
+        const u = meta ? (window.IconDataUrls[meta.sprite] || '') : '';
+        return u
+          ? `<img class="ing-ic" src="${u}" alt="${meta.badge}" title="${meta.name}">`
+          : `<span class="ing-pill">${meta?.badge || id}</span>`;
+      }).join('');
+
+      const custBadge = o.isVip ? `👑×2` : `#${o.uid}${mood}`;
       return `
-        <div class="order-card ${o.isVip ? 'vip-order' : ''} ${idx === 0 ? 'first-order' : ''} ${pct < 28 ? 'urgent' : ''}">
-          <div class="order-cust-row">
-            <span class="cust-seq">${custLabel}</span>
+        <div class="order-card ${o.isVip ? 'vip-order' : ''} ${idx === 0 ? 'first-order' : ''} ${pct < 28 ? 'urgent' : ''}" title="${o.name}（點擊看食譜）">
+          <div class="order-top-strip">
+            <span class="cust-seq">${custBadge}</span>
             <span class="cust-sec">${Math.ceil(o.timeLeft)}s</span>
           </div>
           <div class="order-timer"><div class="order-timer-fill" style="width:${pct}%;background:${barCol}"></div></div>
-          <div class="order-head">
+          <div class="order-visual-body">
             ${iconUrl ? `<img class="order-icon" src="${iconUrl}" alt="${o.name}">` : ''}
-            <div class="order-title-wrap">
-              <div class="order-name">${o.name}</div>
-              <div class="order-pts">${o.isVip ? '×2雙倍 ' : ''}+${o.points}${pct >= 60 ? ' ⚡小費' : ''}</div>
+            <div class="order-ings-icons">
+              ${ingIconsHtml}
+              ${procIcon ? `<span class="ing-proc-ic" title="烹調設備">${procIcon}</span>` : ''}
             </div>
           </div>
-          <div class="order-ings">${badges}</div>
+          <div class="order-foot-name">${o.name}</div>
         </div>
       `;
     }).join('');
