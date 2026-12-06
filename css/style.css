@@ -112,15 +112,15 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   padding:
-    max(4px, env(safe-area-inset-top))
-    max(8px, env(safe-area-inset-right))
-    4px
-    max(8px, env(safe-area-inset-left));
+    max(2px, env(safe-area-inset-top))
+    max(6px, env(safe-area-inset-right))
+    3px
+    max(6px, env(safe-area-inset-left));
   background: linear-gradient(180deg, rgba(18, 12, 28, 0.98) 0%, rgba(24, 17, 38, 0.95) 100%);
-  border-bottom: 2px solid rgba(245, 185, 50, 0.38);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  border-bottom: 1.5px solid rgba(245, 185, 50, 0.38);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45);
 }
 
 .hud-left-cluster {
@@ -208,8 +208,9 @@ html, body {
 
 #order-queue {
   display: flex;
-  justify-content: flex-end;
-  gap: 6px;
+  justify-content: flex-start;
+  margin-left: auto;
+  gap: 5px;
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
@@ -218,19 +219,20 @@ html, body {
 #order-queue::-webkit-scrollbar { display: none; }
 
 .order-card {
-  width: 124px;
+  width: max-content;
+  min-width: 108px;
   flex-shrink: 0;
   background: rgba(255, 249, 238, 0.97);
   color: #261912;
-  border: 2px solid #6b452d;
-  border-radius: 9px;
-  padding: 3px 6px 4px;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.42);
+  border: 1.5px solid #6b452d;
+  border-radius: 8px;
+  padding: 2px 5px 3px;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.42);
   animation: slideInRight 0.24s ease-out;
 }
 .order-card.first-order {
   border-color: #f59e0b;
-  box-shadow: 0 0 0 2px rgba(253, 224, 71, 0.55), 0 4px 10px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 0 0 1.5px rgba(253, 224, 71, 0.55), 0 3px 8px rgba(0, 0, 0, 0.42);
 }
 .order-card.urgent {
   border-color: #dc2626;
@@ -250,54 +252,66 @@ html, body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 10px;
+  gap: 3px;
+  font-size: 9.5px;
   font-weight: 900;
   color: #5c3a21;
   margin-bottom: 2px;
+  line-height: 1.1;
+}
+.order-title-inline {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  color: #3a2314;
+  font-size: 9.5px;
 }
 .cust-sec {
   background: #2b1d14;
   color: #fde047;
-  padding: 0 5px;
+  padding: 0 4px;
   border-radius: 99px;
-  font-size: 9.5px;
+  font-size: 9px;
+  flex-shrink: 0;
 }
 
-.order-timer { height: 4px; background: #e2d3be; border-radius: 99px; overflow: hidden; margin-bottom: 3px; }
+.order-timer { height: 3px; background: #e2d3be; border-radius: 99px; overflow: hidden; margin-bottom: 2px; }
 .order-timer-fill { height: 100%; border-radius: 99px; transition: width 0.25s linear; }
 
 .order-visual-body {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 .order-icon {
-  width: 34px;
-  height: 34px;
+  width: 26px;
+  height: 26px;
   object-fit: contain;
   flex-shrink: 0;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
 }
 .order-ings-icons {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 2px;
   background: #f2e3ca;
   border: 1px solid #d5bd96;
-  border-radius: 6px;
-  padding: 2px 3px;
-  flex: 1;
-  min-width: 0;
+  border-radius: 5px;
+  padding: 1px 3px;
+  flex: 1 0 auto;
 }
 .ing-ic {
-  width: 21px;
-  height: 21px;
+  width: 18px;
+  height: 18px;
   object-fit: contain;
   display: block;
 }
 .ing-proc-ic {
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1;
   margin-left: 1px;
 }
@@ -415,58 +429,80 @@ html, body {
 .flow-proc { font-size: 15px; }
 .drawer-step-sub { margin: 0; font-size: 11px; color: var(--muted); }
 
-/* ==================== 手提電話橫向極簡適配 (Phone Landscape <= 960px / Height <= 500px) ==================== */
-@media (max-width: 960px), (max-height: 500px) {
-  .btn-lbl, .hide-sm { display: none !important; }
+/* ==================== 手提電話橫向極簡適配 (頂部列壓縮至 <=48px，畫面極致寬敞！) ==================== */
+@media (max-width: 1024px), (max-height: 540px) {
+  .btn-lbl, .hide-sm, .order-title-inline { display: none !important; }
   #hud-top-bar {
-    gap: 5px;
-    padding: 3px 6px;
+    gap: 4px;
+    padding: 2px 5px;
+    min-height: 40px;
   }
   .scoreboard-pill {
-    gap: 6px;
-    padding: 3px 7px;
+    gap: 5px;
+    padding: 2px 6px;
+    border-width: 1.5px;
+    border-radius: 8px;
   }
-  .metric-val { font-size: 13.5px; }
-  .clock-badge { font-size: 13.5px; padding: 2px 5px; }
+  .solo-score-row { gap: 5px; }
+  .m-ic { font-size: 12px; }
+  .metric-val { font-size: 12.5px; }
+  .clock-badge { font-size: 12.5px; padding: 1px 5px; }
+  .hud-actions { gap: 3px; }
   .hud-btn {
-    min-height: 32px;
-    min-width: 34px;
-    padding: 0 7px;
-    font-size: 14px;
+    min-height: 30px;
+    min-width: 30px;
+    padding: 0 5px;
+    border-radius: 7px;
   }
   .order-card {
-    width: 102px;
-    padding: 2px 4px 3px;
+    width: max-content;
+    min-width: 80px;
+    padding: 2px 4px 2px;
+    border-width: 1.5px;
+    border-radius: 7px;
   }
-  .order-icon { width: 28px; height: 28px; }
-  .ing-ic { width: 17px; height: 17px; }
-  .order-foot-name { display: none; }
-  .held-hint-pill { font-size: 12px; }
+  .order-top-strip { font-size: 8.5px; margin-bottom: 1px; }
+  .cust-sec { font-size: 8px; padding: 0 4px; }
+  .order-timer { height: 2.5px; margin-bottom: 1.5px; }
+  .order-visual-body { gap: 3px; }
+  .order-icon { width: 20px; height: 20px; }
+  .order-ings-icons { padding: 1px 2px; gap: 1px; border-radius: 4px; }
+  .ing-ic { width: 15px; height: 15px; }
+  .ing-proc-ic { font-size: 10.5px; }
+  #hud-bottom-bar { padding: 2px 8px max(2px, env(safe-area-inset-bottom)); }
+  .held-hint-pill { font-size: 11px; gap: 4px; }
+  .hint-item-ic { width: 18px; height: 18px; }
   .feedback-toast {
-    bottom: 34px;
-    padding: 7px 14px;
-    font-size: 13px;
+    bottom: 28px;
+    padding: 6px 12px;
+    font-size: 12px;
   }
-  #game-viewport { padding: 2px 4px; }
+  #game-viewport { padding: 1px 3px; }
 
   /* 手機大廳精簡緊湊版面 */
-  .lobby-shell { padding: 10px 12px; gap: 8px; }
+  .lobby-shell { padding: 8px 10px; gap: 6px; }
   .brand-sub, .touch-guide-mini { display: none; }
-  .brand-title { font-size: 18px; }
-  .daily-challenge-banner { padding: 6px 10px; }
+  .brand-title { font-size: 16px; }
+  .daily-challenge-banner { padding: 5px 9px; }
   .daily-banner-info span { display: none; }
-  .mode-card { padding: 10px 12px; gap: 4px; }
-  .mode-emoji { font-size: 28px; }
-  .mode-card h3 { font-size: 15px; }
-  .mode-card p { font-size: 11.5px; }
-  .char-avatar-wrap { width: 52px; height: 52px; }
-  .char-avatar { width: 50px; height: 50px; }
+  .mode-card { padding: 9px 10px; gap: 4px; }
+  .mode-card h3 { font-size: 14px; }
+  .mode-card p { font-size: 11px; }
+  .char-avatar-wrap { width: 48px; height: 48px; }
+  .char-avatar { width: 46px; height: 46px; }
   .char-perk-desc { display: none; }
 }
 
 @media (max-width: 720px) {
   .hide-xs { display: none !important; }
-  .order-card { width: 92px; }
+  #hud-top-bar { gap: 3px; padding: 2px 4px; }
+  .hud-left-cluster { gap: 3px; }
+  .scoreboard-pill { gap: 4px; padding: 2px 5px; }
+  .hud-btn { min-height: 28px; min-width: 28px; padding: 0 4px; }
+  #order-queue { gap: 3px; }
+  .order-card { width: max-content; min-width: 74px; }
+  .order-icon { width: 17px; height: 17px; }
+  .ing-ic { width: 13px; height: 13px; }
 }
 
 /* ==================== 主畫面 3 步驟大廳 ==================== */
@@ -1005,8 +1041,54 @@ html, body {
 }
 
 @media (max-width: 960px), (max-height: 500px) {
-  .ui-ic.lg { width: 44px; height: 44px; }
-  .ui-ic.md { width: 30px; height: 30px; }
-  .ui-ic.brand-emblem { width: 26px; height: 26px; }
-  .hud-btn.icon-btn .ui-ic { width: 20px; height: 20px; }
+  .ui-ic.lg { width: 42px; height: 42px; }
+  .ui-ic.md { width: 28px; height: 28px; }
+  .ui-ic.brand-emblem { width: 24px; height: 24px; }
+  .hud-btn.icon-btn .ui-ic { width: 18px; height: 18px; }
+}
+
+/* ==================== 3/4/5 分鐘時間選擇列與 PWA 安裝鈕 ==================== */
+.duration-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.dur-label {
+  font-size: 13px;
+  font-weight: 800;
+  color: #fde68a;
+}
+.dur-pill {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+.dur-pill.active {
+  border-color: var(--gold-bright);
+  background: linear-gradient(135deg, rgba(245, 185, 50, 0.35), rgba(234, 88, 12, 0.25));
+  color: #fffbeb;
+  box-shadow: 0 0 12px rgba(253, 224, 71, 0.3);
+}
+.btn-install {
+  min-height: 40px;
+  padding: 0 13px;
+  border-radius: 10px;
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.btn-install.ready {
+  box-shadow: 0 0 16px rgba(52, 211, 153, 0.55) !important;
 }

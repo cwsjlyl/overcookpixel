@@ -201,6 +201,12 @@ class ConsoleSoundEngine {
     this._tone('sine', 1046.5, 1318.5, 0.09, 0.13, 0);
     this._tone('triangle', 1567.98, 2093, 0.22, 0.14, 0.07);
   }
+
+  slicerTick() {
+    // 機械切片機清脆俐落的高頻切音
+    this._tone('triangle', 520, 260, 0.04, 0.08, 0);
+    this._tone('sine', 920, 640, 0.035, 0.05, 0.02);
+  }
 }
 
 window.SFX = new ConsoleSoundEngine();

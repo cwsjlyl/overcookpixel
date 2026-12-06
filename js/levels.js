@@ -4,13 +4,14 @@
 
 window.GAME_CONSTANTS = {
   TILE: 64,
-  CHOP_DURATION: 2.5,
+  CHOP_DURATION: 1.6,
+  SLICER_DURATION: 2.0,
   COOK_DURATION: 4.0,
   OVEN_DURATION: 5.0,
   STEAMER_DURATION: 4.5,
-  OVERCOOK_LIMIT: 7.0,
-  OVERCOOK_WARN_AT: 2.5,
-  WASH_DURATION: 2.0,
+  OVERCOOK_LIMIT: 9.0,
+  OVERCOOK_WARN_AT: 4.0,
+  WASH_DURATION: 1.8,
   DIRTY_RETURN_DELAY: 5.0,
   MOP_DURATION: 1.2,
   FEVER_STREAK: 3,
@@ -109,21 +110,21 @@ window.ITEMS_META = {
   beef_raw:       { id: 'beef_raw', name: '生牛肉', badge: '生牛', sprite: 'item_beef_raw', color: 0xef4444, chopTo: 'beef_chopped' },
   beef_chopped:   { id: 'beef_chopped', name: '免治牛肉', badge: '碎牛', sprite: 'item_beef_chopped', color: 0xf87171, cookIn: 'stove', cookTo: 'beef_cooked', cookTime: 4.0 },
   beef_cooked:    { id: 'beef_cooked', name: '煎熟牛扒', badge: '熟牛', sprite: 'item_beef_cooked', color: 0x92400e, platable: true },
-  cheese_raw:     { id: 'cheese_raw', name: '芝士塊', badge: '芝士塊', sprite: 'item_cheese_raw', color: 0xfbbf24, chopTo: 'cheese_sliced' },
+  cheese_raw:     { id: 'cheese_raw', name: '芝士塊', badge: '芝士塊', sprite: 'item_cheese_raw', color: 0xfbbf24, chopTo: 'cheese_sliced', sliceable: true },
   cheese_sliced:  { id: 'cheese_sliced', name: '芝士片', badge: '芝士', sprite: 'item_cheese_sliced', color: 0xfde047, platable: true, noCookPlatable: true },
-  tomato_raw:     { id: 'tomato_raw', name: '蕃茄', badge: '蕃茄', sprite: 'item_tomato_raw', color: 0xdc2626, chopTo: 'tomato_sliced' },
+  tomato_raw:     { id: 'tomato_raw', name: '蕃茄', badge: '蕃茄', sprite: 'item_tomato_raw', color: 0xdc2626, chopTo: 'tomato_sliced', sliceable: true },
   tomato_sliced:  { id: 'tomato_sliced', name: '蕃茄片', badge: '蕃茄片', sprite: 'item_tomato_sliced', color: 0xf87171, platable: true, noCookPlatable: true },
-  potato_raw:     { id: 'potato_raw', name: '馬鈴薯', badge: '薯仔', sprite: 'item_potato_raw', color: 0xb45309, chopTo: 'potato_chopped' },
+  potato_raw:     { id: 'potato_raw', name: '馬鈴薯', badge: '薯仔', sprite: 'item_potato_raw', color: 0xb45309, chopTo: 'potato_chopped', sliceable: true },
   potato_chopped: { id: 'potato_chopped', name: '切條生薯', badge: '生薯條', sprite: 'item_potato_chopped', color: 0xfef3c7, cookIn: 'fryer', cookTo: 'fries_cooked', cookTime: 4.0 },
   fries_cooked:   { id: 'fries_cooked', name: '金黃炸薯條', badge: '炸薯條', sprite: 'item_fries_cooked', color: 0xf59e0b, platable: true },
 
   // ===== 第 2 關：水上餐廳（海鮮日式水榭） =====
   rice_raw:       { id: 'rice_raw', name: '生白米', badge: '生米', sprite: 'item_rice_raw', color: 0xf8fafc, cookIn: 'rice_cooker', cookTo: 'rice_cooked', cookTime: 4.0 },
   rice_cooked:    { id: 'rice_cooked', name: '壽司白飯', badge: '熟飯', sprite: 'item_rice_cooked', color: 0xffffff, platable: true },
-  salmon_raw:     { id: 'salmon_raw', name: '三文魚塊', badge: '魚塊', sprite: 'item_salmon_raw', color: 0xfb923c, chopTo: 'salmon_sliced' },
+  salmon_raw:     { id: 'salmon_raw', name: '三文魚塊', badge: '魚塊', sprite: 'item_salmon_raw', color: 0xfb923c, chopTo: 'salmon_sliced', sliceable: true },
   salmon_sliced:  { id: 'salmon_sliced', name: '三文魚片', badge: '三文魚', sprite: 'item_salmon_sliced', color: 0xf97316, platable: true, noCookPlatable: true },
   nori:           { id: 'nori', name: '紫菜', badge: '紫菜', sprite: 'item_nori', color: 0x166534, platable: true },
-  avocado_raw:    { id: 'avocado_raw', name: '牛油果', badge: '牛油果', sprite: 'item_avocado_raw', color: 0x15803d, chopTo: 'avocado_sliced' },
+  avocado_raw:    { id: 'avocado_raw', name: '牛油果', badge: '牛油果', sprite: 'item_avocado_raw', color: 0x15803d, chopTo: 'avocado_sliced', sliceable: true },
   avocado_sliced: { id: 'avocado_sliced', name: '牛油果片', badge: '果片', sprite: 'item_avocado_sliced', color: 0x84cc16, platable: true, noCookPlatable: true },
   shrimp_raw:     { id: 'shrimp_raw', name: '生海蝦', badge: '生蝦', sprite: 'item_shrimp_raw', color: 0xfda4af, chopTo: 'shrimp_peeled' },
   shrimp_peeled:  { id: 'shrimp_peeled', name: '去殼蝦仁', badge: '蝦仁', sprite: 'item_shrimp_peeled', color: 0xfb7185, cookIn: 'fryer', cookTo: 'tempura_cooked', cookTime: 4.0, dimsumFilling: true },
@@ -132,13 +133,13 @@ window.ITEMS_META = {
   // ===== 第 3 關：快餐店（極速薄餅店） =====
   dough_raw:         { id: 'dough_raw', name: '薄餅麵團', badge: '麵團', sprite: 'item_dough_raw', color: 0xfef3c7, chopTo: 'dough_flat' },
   dough_flat:        { id: 'dough_flat', name: '桿平餅皮', badge: '餅皮', sprite: 'item_dough_flat', color: 0xfde68a, pizzaBase: true, noCookPlatable: true },
-  tomato_sauce_raw:  { id: 'tomato_sauce_raw', name: '意式蕃茄', badge: '蕃茄', sprite: 'item_tomato_raw', color: 0xdc2626, chopTo: 'tomato_sauce' },
+  tomato_sauce_raw:  { id: 'tomato_sauce_raw', name: '意式蕃茄', badge: '蕃茄', sprite: 'item_tomato_raw', color: 0xdc2626, chopTo: 'tomato_sauce', sliceable: true },
   tomato_sauce:      { id: 'tomato_sauce', name: '蕃茄醬', badge: '茄醬', sprite: 'item_tomato_sauce', color: 0xef4444, pizzaTopping: true, noCookPlatable: true },
-  mozz_raw:          { id: 'mozz_raw', name: '水牛芝士', badge: '芝士', sprite: 'item_cheese_raw', color: 0xfef9c3, chopTo: 'cheese_shred' },
+  mozz_raw:          { id: 'mozz_raw', name: '水牛芝士', badge: '芝士', sprite: 'item_cheese_raw', color: 0xfef9c3, chopTo: 'cheese_shred', sliceable: true },
   cheese_shred:      { id: 'cheese_shred', name: '芝士絲', badge: '芝士絲', sprite: 'item_cheese_shred', color: 0xfef08a, pizzaTopping: true, noCookPlatable: true },
-  pepperoni_raw:     { id: 'pepperoni_raw', name: '辣肉腸', badge: '肉腸', sprite: 'item_pepperoni_raw', color: 0x991b1b, chopTo: 'pepperoni_sliced' },
+  pepperoni_raw:     { id: 'pepperoni_raw', name: '辣肉腸', badge: '肉腸', sprite: 'item_pepperoni_raw', color: 0x991b1b, chopTo: 'pepperoni_sliced', sliceable: true },
   pepperoni_sliced:  { id: 'pepperoni_sliced', name: '辣肉腸片', badge: '肉腸片', sprite: 'item_pepperoni_sliced', color: 0xdc2626, pizzaTopping: true, noCookPlatable: true },
-  mushroom_raw:      { id: 'mushroom_raw', name: '鮮蘑菇', badge: '蘑菇', sprite: 'item_mushroom_raw', color: 0x92400e, chopTo: 'mushroom_sliced' },
+  mushroom_raw:      { id: 'mushroom_raw', name: '鮮蘑菇', badge: '蘑菇', sprite: 'item_mushroom_raw', color: 0x92400e, chopTo: 'mushroom_sliced', sliceable: true },
   mushroom_sliced:   { id: 'mushroom_sliced', name: '蘑菇片', badge: '蘑菇片', sprite: 'item_mushroom_sliced', color: 0xd6d3d1, pizzaTopping: true, noCookPlatable: true },
   pizza_margherita_cooked: { id: 'pizza_margherita_cooked', name: '瑪格麗特薄餅', badge: '瑪格麗特', sprite: 'item_pizza_margherita', color: 0xf97316, platable: true },
   pizza_pepperoni_cooked:  { id: 'pizza_pepperoni_cooked', name: '辣肉腸薄餅', badge: '辣肉腸餅', sprite: 'item_pizza_pepperoni', color: 0xea580c, platable: true },
@@ -147,9 +148,9 @@ window.ITEMS_META = {
   // ===== 第 4 關：中菜餐廳（粵式點心與鑊氣炒飯） =====
   cn_rice_raw:      { id: 'cn_rice_raw', name: '珍珠白米', badge: '白米', sprite: 'item_cn_rice_raw', color: 0xf8fafc, cookIn: 'wok', cookTo: 'cn_fried_rice', cookTime: 4.0 },
   cn_fried_rice:    { id: 'cn_fried_rice', name: '黃金蛋炒飯底', badge: '蛋炒飯', sprite: 'item_cn_fried_rice', color: 0xfbbf24, platable: true },
-  char_siu_raw:     { id: 'char_siu_raw', name: '蜜汁叉燒', badge: '叉燒', sprite: 'item_char_siu_raw', color: 0xb91c1c, chopTo: 'char_siu_diced' },
+  char_siu_raw:     { id: 'char_siu_raw', name: '蜜汁叉燒', badge: '叉燒', sprite: 'item_char_siu_raw', color: 0xb91c1c, chopTo: 'char_siu_diced', sliceable: true },
   char_siu_diced:   { id: 'char_siu_diced', name: '切丁叉燒', badge: '叉燒丁', sprite: 'item_char_siu_diced', color: 0xdc2626, platable: true, noCookPlatable: true, dimsumFilling: true },
-  scallion_raw:     { id: 'scallion_raw', name: '新鮮青蔥', badge: '青蔥', sprite: 'item_scallion_raw', color: 0x16a34a, chopTo: 'scallion_chopped' },
+  scallion_raw:     { id: 'scallion_raw', name: '新鮮青蔥', badge: '青蔥', sprite: 'item_scallion_raw', color: 0x16a34a, chopTo: 'scallion_chopped', sliceable: true },
   scallion_chopped: { id: 'scallion_chopped', name: '翠綠蔥花', badge: '蔥花', sprite: 'item_scallion_chopped', color: 0x4ade80, platable: true, noCookPlatable: true },
   dimsum_dough_raw: { id: 'dimsum_dough_raw', name: '點心麵團', badge: '點心團', sprite: 'item_dimsum_dough', color: 0xfef3c7, chopTo: 'dimsum_wrapper' },
   dimsum_wrapper:   { id: 'dimsum_wrapper', name: '擀平點心皮', badge: '點心皮', sprite: 'item_dimsum_wrapper', color: 0xfde68a, dimsumBase: true },
@@ -176,7 +177,7 @@ window.LEVELS_DATA = [
     icon: '🍔',
     hazardSummary: '🛡️ 標準廚房（無環境干擾，適合熱身）',
     hazards: [],
-    equipmentLabels: ['平底鍋', '炸爐', '砧板'],
+    equipmentLabels: ['平底鍋', '炸爐', '自動切片機'],
     starTargets: [240, 500, 820],
     duration: 180,
     theme: {
@@ -218,9 +219,9 @@ window.LEVELS_DATA = [
       }
     ],
     soloMap: [
-      '##S#S#F#F#V#D',
+      '##S#S#F#F#VD#',
       '1...........W',
-      '2...#C#C#...W',
+      '2...#C#A#...W',
       '3...........P',
       '4...#####...P',
       '5...........#',
@@ -232,7 +233,7 @@ window.LEVELS_DATA = [
       '1.......D|D.......1',
       '2..#C#..W|W..#C#..2',
       '3.......P|P.......3',
-      '4..###..#|#..###..4',
+      '4..#A#..#|#..#A#..4',
       '5.......#|#.......5',
       '#..#C#..#|#..#C#..#',
       '#.......T|T.......#',
@@ -289,11 +290,11 @@ window.LEVELS_DATA = [
         stepSummary: '生蝦(去殼→炸爐4s) → 裝碟'
       }
     ],
-    // 水上餐廳獨特地形：中間貫穿河道 (~) 與雙木橋棧道 (=)！
+    // 水上餐廳獨特地形：中間貫穿河道 (~) 與三座木橋棧道 (=)＋自動切片機 (A)！
     soloMap: [
-      '#R#R#~#F#F#VD',
+      '#R#R#~#F#FVD#',
       '1....=......W',
-      '2..#.~.#C#..W',
+      '2..#.~.#A#..W',
       '3..C.=......P',
       '4..#.~.###..P',
       '5....=......#',
@@ -301,11 +302,11 @@ window.LEVELS_DATA = [
       '#####~#######'
     ],
     versusMap: [
-      '#R#R#F#V#|#V#F#R#R#',
+      '#RR~#F#V#|#V#F#~RR#',
       '1..~....D|D....~..1',
       '2..=.C..W|W..C.=..2',
       '3..~....P|P....~..3',
-      '4..=.#..#|#..#.=..4',
+      '4..=.A..#|#..A.=..4',
       '5..~....#|#....~..5',
       '#..=.C..#|#..C.=..#',
       '#.......T|T.......#',
@@ -365,11 +366,11 @@ window.LEVELS_DATA = [
         stepSummary: '餅皮+茄醬+芝士絲+蘑菇片 → 焗爐(5s)'
       }
     ],
-    // 快餐店獨特地形：左側焗爐牆＋右側食材牆＋上下雙中島！
+    // 快餐店獨特地形：左側焗爐牆＋右側食材牆＋上下雙中島＋自動切片機 (A)！
     soloMap: [
       '###V#D#P#P#W#',
       'O...........1',
-      'O..#C#.#C#..2',
+      'O..#C#.#A#..2',
       '#...........3',
       'O..###.###..4',
       '#...........5',
@@ -381,7 +382,7 @@ window.LEVELS_DATA = [
       '1.......W|W.......1',
       '2..#C#..P|P..#C#..2',
       '3.......#|#.......3',
-      '4..#.#..#|#..#.#..4',
+      '4..#A#..#|#..#A#..4',
       '5.......#|#.......5',
       'O..#C#..#|#..#C#..O',
       '#.......T|T.......#',
@@ -440,13 +441,13 @@ window.LEVELS_DATA = [
         stepSummary: '點心皮 + 去殼蝦仁 → 竹蒸籠(4.5s) → 裝碟'
       }
     ],
-    // 中菜酒樓獨特地形：中央鑊氣蒸籠回字型大島，四周寬敞流暢！
+    // 中菜酒樓獨特地形：雙走道暢通中島（100% 無死角！）＋大火鑊＋竹蒸籠＋自動切片機 (A)！
     soloMap: [
       '###V#D###P#P#',
       '1...........W',
       '2..#K#M#K#..W',
-      '3..#.....#..#',
-      '4..#C#M#C#..#',
+      '3...........#',
+      '4..#C#A#M#..#',
       '5...........T',
       '#...........#',
       '####C###C####'
@@ -458,7 +459,7 @@ window.LEVELS_DATA = [
       '3.......P|P.......3',
       '4..#M#..#|#..#M#..4',
       '5.......#|#.......5',
-      '#..#C#..#|#..#C#..#',
+      '#..#A#..#|#..#A#..#',
       '#.......T|T.......#',
       '#########|#########'
     ]
@@ -578,7 +579,7 @@ window.RecipeLogic = {
     if (itemObj.kind === 'item') {
       const m = window.ITEMS_META[itemObj.id];
       if (!m) return itemObj.id;
-      if (m.chopTo) return `${m.badge} ➔ 🔪 砧板`;
+      if (m.chopTo) return m.sliceable ? `${m.badge} ➔ ⚡切片機 / 🔪砧板` : `${m.badge} ➔ 🔪 砧板`;
       if (m.cookIn === 'stove') return `${m.badge} ➔ 🍳 平底鍋`;
       if (m.cookIn === 'fryer') return `${m.badge} ➔ 🍟 炸爐`;
       if (m.cookIn === 'rice_cooker') return `${m.badge} ➔ 🍚 電飯煲`;

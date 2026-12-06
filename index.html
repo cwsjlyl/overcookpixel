@@ -3,22 +3,26 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="description" content="OVERPIXEL! 64 — 64-Bit Hi-Bit HD-2D 觸控廚房模擬與多人連線對戰：9 款特色角色、4 大主題餐廳、單人／雙人合作／四人 2v2 對戰與環境危機系統。">
+  <meta name="apple-mobile-web-app-title" content="OVERPIXEL 64">
+  <meta name="description" content="OVERPIXEL! 64 — 64-Bit Hi-Bit HD-2D 觸控廚房模擬與多人連線對戰：9 款特色角色、4 大主題餐廳、自動切片機、單人／雙人合作／四人 2v2 對戰。">
   <meta name="theme-color" content="#120c18">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>🍳</text></svg>">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <title>OVERPIXEL! 64 — 64-Bit Hi-Bit 廚房大冒險</title>
-  <link rel="stylesheet" href="css/style.css?v=20261204u">
+  <link rel="stylesheet" href="css/style.css?v=20261206a">
   <script defer src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script defer src="js/levels.js?v=20261204u"></script>
-  <script defer src="js/audio.js?v=20261204u"></script>
-  <script defer src="js/assets.js?v=20261204u"></script>
-  <script defer src="js/net-config.js?v=20261204u"></script>
-  <script defer src="js/network.js?v=20261204u"></script>
-  <script defer src="js/game.js?v=20261204u"></script>
+  <script defer src="js/levels.js?v=20261206a"></script>
+  <script defer src="js/audio.js?v=20261206a"></script>
+  <script defer src="js/assets.js?v=20261206a"></script>
+  <script defer src="js/net-config.js?v=20261206a"></script>
+  <script defer src="js/network.js?v=20261206a"></script>
+  <script defer src="js/game.js?v=20261206a"></script>
 </head>
 <body>
 <div id="app-shell">
@@ -28,7 +32,7 @@
       <section class="scoreboard-pill" aria-label="分數與時間">
         <div id="hud-solo-scores" class="solo-score-row">
           <div class="metric-inline" title="分數"><span class="m-ic">🏆</span><strong class="metric-val gold" id="hud-score">0</strong></div>
-          <div class="metric-inline hide-xs" title="金幣"><span class="m-ic">🪙</span><strong class="metric-val" id="hud-coins">0</strong></div>
+          <div class="metric-inline" title="金幣（跨局累積）"><span class="m-ic">🪙</span><strong class="metric-val" id="hud-coins">0</strong></div>
           <div class="metric-inline" title="連擊"><span class="m-ic">🔥</span><strong class="metric-val cyan" id="hud-combo">x1</strong></div>
           <div class="metric-inline hide-sm" title="星級"><strong class="metric-val stars" id="hud-stars">☆☆☆</strong></div>
         </div>
@@ -44,7 +48,7 @@
 
       <nav class="hud-actions" aria-label="遊戲控制按鈕">
         <button type="button" class="hud-btn icon-btn" id="btn-recipes-toggle" title="食譜圖鑑" aria-label="食譜"><span class="ui-ic ic-recipe"></span><span class="btn-lbl">食譜</span></button>
-        <button type="button" class="hud-btn icon-btn" id="btn-light" title="切換光影" aria-label="光影"><span class="ui-ic ic-light"></span><span class="btn-lbl">光影</span></button>
+        <button type="button" class="hud-btn icon-btn hide-xs" id="btn-light" title="切換光影" aria-label="光影"><span class="ui-ic ic-light"></span><span class="btn-lbl">光影</span></button>
         <button type="button" class="hud-btn icon-btn" id="btn-mute" title="開關音效" aria-label="音效"><span class="ui-ic ic-audio"></span></button>
         <button type="button" class="hud-btn icon-btn warn" id="btn-back-menu" title="返回主選單" aria-label="主選單"><span class="ui-ic ic-home"></span><span class="btn-lbl">選單</span></button>
       </nav>
@@ -102,6 +106,7 @@
           <button type="button" class="btn-shop arcade-btn-gold" id="btn-open-shop"><span class="ui-ic ic-shop sm"></span> 廚具商店</button>
           <button type="button" class="btn-lb arcade-btn-wood" id="btn-open-lb"><span class="ui-ic ic-trophy sm"></span> 排行榜</button>
           <button type="button" class="btn-mp arcade-btn-blue" id="btn-open-mp"><span class="ui-ic ic-globe sm"></span> 多人連線</button>
+          <button type="button" class="btn-install arcade-btn-wood" id="btn-install-pwa" title="將遊戲安裝到手機桌面">📲 安裝App</button>
         </div>
       </div>
 
@@ -163,8 +168,14 @@
         </div>
       </div>
 
-      <!-- STEP 3: 4 大餐廳關卡選擇 -->
+      <!-- STEP 3: 4 大餐廳關卡選擇 + 遊玩時間 (3 / 4 / 5 分鐘) -->
       <div class="lobby-step-pane hidden" data-step="3">
+        <div class="duration-bar" role="group" aria-label="選擇每關遊戲時間">
+          <span class="dur-label">⏱ 每關營業時間：</span>
+          <button type="button" class="dur-pill active" data-min="3">3 分鐘</button>
+          <button type="button" class="dur-pill" data-min="4">4 分鐘</button>
+          <button type="button" class="dur-pill" data-min="5">5 分鐘</button>
+        </div>
         <div id="level-cards-grid" class="level-cards-grid"></div>
         <div class="step-footer-row">
           <button type="button" class="btn-secondary arcade-btn-wood" id="btn-back-step-2">← 返回選擇角色</button>

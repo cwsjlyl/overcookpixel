@@ -12,8 +12,9 @@ window.ASSET_MANIFEST = {
     items_l2:     { path: 'sprites/items_l2_64.png',     cols: 4, rows: 3 },
     items_l3:     { path: 'sprites/items_l3_64.png',     cols: 4, rows: 3 },
     items_l4:     { path: 'sprites/items_l4_64.png',     cols: 4, rows: 4 },
-    stations:     { path: 'sprites/stations_64.png',     cols: 4, rows: 3 },
-    characters_9: { path: 'sprites/characters_9_64.png', cols: 3, rows: 3 }
+    stations:     { path: 'sprites/stations_64.png',       cols: 4, rows: 3 },
+    slicer:       { path: 'sprites/station_slicer_64.png', cols: 1, rows: 1 },
+    characters_9: { path: 'sprites/characters_9_64.png',   cols: 3, rows: 3 }
   },
   itemMap: {
     // Level 1: 傳統餐廳 (4x4)
@@ -92,7 +93,8 @@ window.ASSET_MANIFEST = {
     st_crate:       ['stations', 2, 2],
     st_return:      ['stations', 3, 2],
     st_wok:         ['items_l4', 0, 3],
-    st_steamer:     ['items_l4', 1, 3]
+    st_steamer:     ['items_l4', 1, 3],
+    st_slicer:      ['slicer', 0, 0]
   },
   characterMap: {
     char_chef_male:    ['characters_9', 0, 0],

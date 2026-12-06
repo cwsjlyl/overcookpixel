@@ -152,7 +152,7 @@ class KitchenScene extends Phaser.Scene {
     this.takenOverIds = new Set();
   }
 
-  buildLevel(levelId, playMode = 'solo', characterId = 'chef_male', startImmediately = true, dailyConfig = null) {
+  buildLevel(levelId, playMode = 'solo', characterId = 'chef_male', startImmediately = true, dailyConfig = null, customDurationSec = null) {
     this.clearSceneWorld();
     this.levelData = window.RecipeLogic.getLevelById(levelId);
     this.playMode = playMode;
@@ -160,6 +160,7 @@ class KitchenScene extends Phaser.Scene {
     this.isDailyChallenge = !!dailyConfig;
     this.dailyModifier = dailyConfig ? dailyConfig.modifier : null;
     this.shopMods = window.ShopManager.getModifiers();
+    this.bridgeTileSet = new Set();
 
     const rawRows = playMode === '2v2' ? this.levelData.versusMap : this.levelData.soloMap;
     this.gridH = rawRows.length;
@@ -195,6 +196,7 @@ class KitchenScene extends Phaser.Scene {
         }
         if (ch === '=') {
           rowArr.push(0); // Wooden Bridge (walkable!)
+          this.bridgeTileSet.add(`${gx},${gy}`);
           const bridge = this.add.image(px, py, 'tile_wood_bridge').setDisplaySize(TILE_PX, TILE_PX).setDepth(2);
           bridge.setData('supportsLight', true);
           this.lit(bridge);
@@ -238,10 +240,11 @@ class KitchenScene extends Phaser.Scene {
     }).setOrigin(0.5);
     this.statusBubbleContainer.add([this.statusBubbleBg, this.statusBubbleTxt]);
 
-    // 3. 建立角色（單人 / 雙人合作 / 四人 2v2）
+    // 3. 建立角色（單人 / 雙人合作 / 四人 2v2）並預先以 BFS 計算 100% 可到達的安全地板
     this.spawnChefs();
+    this.computeReachableFloors();
 
-    // 4. 重設分數、訂單、危機與狀態
+    // 4. 重設分數、訂單、危機與狀態（支援玩家自選 3 / 4 / 5 分鐘）
     this.score = 0;
     this.coins = 0;
     this.combo = 1;
@@ -255,11 +258,11 @@ class KitchenScene extends Phaser.Scene {
     this.rushHourTriggered = false;
     this.scores = { red: 0, blue: 0 };
     this.completedByTeam = { red: 0, blue: 0 };
-    this.timeLeft = this.levelData.duration;
+    this.timeLeft = customDurationSec || this.levelData.duration;
     this.orders = [];
     this.orderSeq = 1;
     this.dirtyReturnTimers = [];
-    this.hazardSpawnTimer = 11;
+    this.hazardSpawnTimer = 20;
 
     const resumeSnap = (startImmediately && window.NET && window.NET.consumePendingSnapshot)
       ? window.NET.consumePendingSnapshot()
@@ -291,7 +294,7 @@ class KitchenScene extends Phaser.Scene {
     const py = gy * TILE_PX + TILE_PX / 2;
 
     const charTypeMap = {
-      '#': 'counter', 'C': 'chop', 'S': 'stove', 'F': 'fryer',
+      '#': 'counter', 'C': 'chop', 'A': 'slicer', 'S': 'stove', 'F': 'fryer',
       'O': 'oven', 'R': 'rice_cooker', 'K': 'wok', 'M': 'steamer',
       'P': 'plates', 'W': 'sink', 'T': 'trash', 'V': 'serve', 'D': 'return'
     };
@@ -753,20 +756,54 @@ class KitchenScene extends Phaser.Scene {
     else chef.facing = dy >= 0 ? 'down' : 'up';
   }
 
-  // ==================== 突發環境危機系統（老鼠 🐭 / 水流積水 🌊） ====================
+  // 預先以 BFS 計算每個角色可到達的地板，確保老鼠／水流絕不會生成於死角或狹窄木橋
+  computeReachableFloors() {
+    this.reachableFloorSet = new Set();
+    const starts = this.chefs.map((c) => [Math.floor(c.x / TILE_PX), Math.floor(c.y / TILE_PX)]);
+    for (const [sx, sy] of starts) {
+      const k0 = `${sx},${sy}`;
+      if (this.reachableFloorSet.has(k0)) continue;
+      this.reachableFloorSet.add(k0);
+      const q = [[sx, sy]];
+      while (q.length) {
+        const [x, y] = q.shift();
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx;
+          const ny = y + dy;
+          const nk = `${nx},${ny}`;
+          if (this.isWalkable(nx, ny) && !this.reachableFloorSet.has(nk)) {
+            this.reachableFloorSet.add(nk);
+            q.push([nx, ny]);
+          }
+        }
+      }
+    }
+  }
+
+  // ==================== 突發環境危機系統（老鼠 🐭 / 水流積水 🌊，已控管數量與可達性） ====================
   spawnRandomHazard() {
     const types = this.levelData.hazards;
     if (!types || !types.length) return;
-    const maxHazards = this.playMode === '2v2' ? 3 : 2;
+    // 減少同時出現的危機上限：單人/合作最多 1 個；2v2 每側最多 1 個（全場最多 2 個）
+    const maxHazards = this.playMode === '2v2' ? 2 : 1;
     if (this.hazards.length >= maxHazards) return;
 
     const kind = types[Math.floor(Math.random() * types.length)];
-    // 找一個遠離廚師的可走空地
     const candidates = [];
     for (let gy = 1; gy < this.gridH - 1; gy++) {
       for (let gx = 1; gx < this.gridW - 1; gx++) {
+        const coordKey = `${gx},${gy}`;
         if (!this.isWalkable(gx, gy)) continue;
+        // 僅允許在 BFS 驗證玩家確定走得到的安全地板生成（避開木橋瓶頸與任何死角）
+        if (this.reachableFloorSet && !this.reachableFloorSet.has(coordKey)) continue;
+        if (this.bridgeTileSet && this.bridgeTileSet.has(coordKey)) continue;
         if (this.hazards.some((h) => h.gx === gx && h.gy === gy)) continue;
+        // 2v2 確保同一側廚房不會同時擠 2 個危機
+        if (this.playMode === '2v2') {
+          const isRedSide = gx < 9;
+          const sideHas = this.hazards.some((h) => (isRedSide ? h.gx < 9 : h.gx > 9));
+          if (sideHas) continue;
+        }
         const tooClose = this.chefs.some((c) => Math.abs(Math.floor(c.x / TILE_PX) - gx) + Math.abs(Math.floor(c.y / TILE_PX) - gy) <= 1);
         if (!tooClose) candidates.push({ gx, gy });
       }
@@ -843,7 +880,7 @@ class KitchenScene extends Phaser.Scene {
     if (this.levelData.hazards.length > 0 && window.NET.isHost) {
       this.hazardSpawnTimer -= dt;
       if (this.hazardSpawnTimer <= 0) {
-        this.hazardSpawnTimer = Phaser.Math.FloatBetween(14, 19);
+        this.hazardSpawnTimer = Phaser.Math.FloatBetween(26, 34);
         this.spawnRandomHazard();
       }
     }
@@ -976,8 +1013,8 @@ class KitchenScene extends Phaser.Scene {
           chef.held = null;
           window.SFX.drop();
           if (isLocal) {
-            this.showFloatingToast(st.x, st.y, '再點一次開始切菜！', '#fde047');
-            this.showBannerToast('🔪 已放上砧板！再次點擊這塊砧板即可開始切菜（2.5 秒）', 'info');
+            this.showFloatingToast(st.x, st.y, '再點一次快速切菜！', '#fde047');
+            this.showBannerToast(`🔪 已放上砧板！再次點擊立即切菜（${window.GAME_CONSTANTS.CHOP_DURATION} 秒）`, 'info');
           }
           return true;
         }
@@ -1034,6 +1071,76 @@ class KitchenScene extends Phaser.Scene {
           return true;
         }
         notifyErr('砧板已有切好的食材，請空手點擊拿走！');
+        return false;
+      }
+    }
+
+    // 2B. 【⚡ 自動切片機 Slicer】— 放入可切片食材自動切好 (2.0s)，廚師可馬上離開！
+    if (st.type === 'slicer') {
+      if (st.state === 'EMPTY') {
+        if (held && held.kind === 'item') {
+          const meta = window.ITEMS_META[held.id];
+          if (meta && meta.sliceable && meta.chopTo) {
+            st.item = RL.cloneItem(held);
+            st.cookTarget = meta.chopTo;
+            st.cookDuration = window.GAME_CONSTANTS.SLICER_DURATION;
+            st.cookSpeedMult = (chef.charData?.mods?.chop || 1.0) * (this.shopMods?.chopMult || 1.0);
+            st.progress = 0;
+            st.state = 'SLICING';
+            chef.held = null;
+            window.SFX.slicerTick();
+            if (isLocal) {
+              this.showFloatingToast(st.x, st.y, '⚡ 自動切片中！可先去忙別的', '#7dd3fc');
+            }
+            return true;
+          }
+          if (meta?.chopTo) {
+            notifyErr(`「${meta.name}」需用 🔪 砧板手切／處理，切片機適用於芝士、蔬果、三文魚、肉腸、叉燒等！`);
+          } else {
+            notifyErr('自動切片機只能放入需要切片的生食材！');
+          }
+        }
+        return false;
+      }
+      if (st.state === 'SLICING') {
+        const rem = Math.max(0.1, (st.cookDuration - st.progress) / (st.cookSpeedMult || 1)).toFixed(1);
+        if (isLocal) this.showFloatingToast(st.x, st.y, `⚡ 自動切片中... ${rem}s`, '#7dd3fc');
+        return false;
+      }
+      if (st.state === 'CHOPPED_READY') {
+        if (!held) {
+          chef.held = RL.cloneItem(st.item);
+          st.item = null; st.state = 'EMPTY'; st.progress = 0;
+          window.SFX.pickup();
+          return true;
+        }
+        if (held.kind === 'plate' && st.item?.kind === 'item') {
+          const m = window.ITEMS_META[st.item.id];
+          if (m && m.noCookPlatable && RL.canAddToPlate(held, st.item, this.levelData)) {
+            held.ingredients.push(st.item.id);
+            st.item = null; st.state = 'EMPTY'; st.progress = 0;
+            window.SFX.pickup();
+            this.spawnSparkles(st.x, st.y, 0x38bdf8, 8);
+            return true;
+          }
+        }
+        const mergedPizza = RL.tryCombineRawPizza(held, st.item);
+        if (mergedPizza) {
+          chef.held = mergedPizza;
+          st.item = null; st.state = 'EMPTY'; st.progress = 0;
+          window.SFX.pickup();
+          this.spawnSparkles(st.x, st.y, 0xfb923c, 8);
+          return true;
+        }
+        const mergedDimsum = RL.tryCombineRawDimsum(held, st.item);
+        if (mergedDimsum) {
+          chef.held = mergedDimsum;
+          st.item = null; st.state = 'EMPTY'; st.progress = 0;
+          window.SFX.pickup();
+          this.spawnSparkles(st.x, st.y, 0xfde047, 8);
+          return true;
+        }
+        notifyErr('切片機裡已有切好的食材，請空手點擊拿走！');
         return false;
       }
     }
@@ -1285,6 +1392,11 @@ class KitchenScene extends Phaser.Scene {
 
       this.score += earnedPts;
       this.coins += earnedCoins;
+      // 即時將賺到的金錢永久累積入錢包（即使提早返回主選單也不會歸零！）
+      const myTeam = this.localChef ? this.localChef.team : 'red';
+      if (this.playMode !== '2v2' || team === myTeam) {
+        window.ShopManager.addCoins(earnedCoins);
+      }
       this.completedOrders++;
       if (targetOrder.isVip) this.vipServed++;
       this.scores[team] = (this.scores[team] || 0) + earnedPts;
@@ -1473,7 +1585,7 @@ class KitchenScene extends Phaser.Scene {
     else if (held.kind === 'plate' && RL.matchCompletedRecipe(held, this.levelData)) targetTypes = ['serve'];
     else if (held.kind === 'item') {
       const m = window.ITEMS_META[held.id];
-      if (m?.chopTo) targetTypes = ['chop'];
+      if (m?.chopTo) targetTypes = m.sliceable ? ['slicer', 'chop'] : ['chop'];
       else if (m?.cookIn) targetTypes = [m.cookIn];
     }
 
@@ -1482,7 +1594,7 @@ class KitchenScene extends Phaser.Scene {
     this.stations.forEach((st) => {
       if (this.playMode === '2v2' && st.team !== this.localChef.team) return;
       if (!targetTypes.includes(st.type)) return;
-      if (['chop', 'stove', 'fryer', 'oven', 'rice_cooker', 'wok', 'steamer'].includes(st.type) && st.state !== 'EMPTY') return;
+      if (['chop', 'slicer', 'stove', 'fryer', 'oven', 'rice_cooker', 'wok', 'steamer'].includes(st.type) && st.state !== 'EMPTY') return;
       this.guidePulseGfx.lineStyle(4, 0x34d399, alpha);
       this.guidePulseGfx.strokeRoundedRect(st.x - TILE_PX / 2 + 5, st.y - TILE_PX / 2 + 5, TILE_PX - 10, TILE_PX - 10, 12);
     });
@@ -1694,6 +1806,27 @@ class KitchenScene extends Phaser.Scene {
 
   updateStationsSimulation(dt) {
     for (const st of this.stations) {
+      // ⚡ 自動切片機自動運轉（絕不燒焦！）
+      if (st.type === 'slicer' && st.state === 'SLICING') {
+        const feverBoost = this.feverTimer > 0 ? 1.15 : 1.0;
+        st.progress += dt * (st.cookSpeedMult || 1.0) * feverBoost;
+        st.particleAccum += dt;
+        if (st.particleAccum >= 0.32) {
+          st.particleAccum = 0;
+          window.SFX.slicerTick();
+          this.spawnChopParticles(st.x, st.y - 10, window.ITEMS_META[st.item?.id]?.color || 0x38bdf8);
+        }
+        if (st.progress >= st.cookDuration) {
+          st.item = { kind: 'item', id: st.cookTarget };
+          st.state = 'CHOPPED_READY';
+          st.progress = st.cookDuration;
+          window.SFX.chopDone();
+          this.spawnSparkles(st.x, st.y, 0x38bdf8, 12);
+          this.popSprite(st.sprite);
+        }
+        this.refreshStationVisual(st);
+        continue;
+      }
       if (!['stove', 'fryer', 'oven', 'rice_cooker', 'wok', 'steamer'].includes(st.type)) continue;
 
       if (st.state === 'COOKING') {
@@ -1764,7 +1897,7 @@ class KitchenScene extends Phaser.Scene {
       window.SFX.roundOver();
       this.saveLevelRecord();
 
-      window.ShopManager.addCoins(this.coins);
+      // 金幣已在每單完成時即時存入永久金庫，這裡不再重複累加
       window.LeaderboardManager.recordEntry({
         nickname: window.NET.nickname || '主廚',
         charId: this.localCharId,
@@ -1839,19 +1972,199 @@ class KitchenScene extends Phaser.Scene {
     }
   }
 
-  // ==================== 智慧 AI 隊友與對手（支援雙人合作與 2v2 四人） ====================
+  // ==================== 擬真合作型 AI 廚師引擎（100% 遵守真實步驟，絕不作弊！） ====================
+  _getRawChainForItem(targetId) {
+    // 將目標成品配料回溯成依序所需的實際操作鏈（例如 beef_cooked -> beef_raw -> chop -> stove）
+    const meta = window.ITEMS_META[targetId];
+    if (!meta) return { rawId: targetId, needsChop: false, cookIn: null };
+    for (const [id, m] of Object.entries(window.ITEMS_META)) {
+      if (m.cookTo === targetId) {
+        // 檢查烹調前是否還需要切菜
+        for (const [rid, rm] of Object.entries(window.ITEMS_META)) {
+          if (rm.chopTo === id) return { rawId: rid, choppedId: id, needsChop: true, sliceable: !!rm.sliceable, cookIn: m.cookIn };
+        }
+        return { rawId: id, choppedId: null, needsChop: false, sliceable: false, cookIn: m.cookIn };
+      }
+    }
+    for (const [rid, rm] of Object.entries(window.ITEMS_META)) {
+      if (rm.chopTo === targetId) return { rawId: rid, choppedId: targetId, needsChop: true, sliceable: !!rm.sliceable, cookIn: null };
+    }
+    return { rawId: targetId, choppedId: null, needsChop: false, sliceable: false, cookIn: null };
+  }
+
+  _aiCanReachStation(ai, st) {
+    if (!st) return false;
+    return !!this.findBestAdjacentPath(ai, st.gx, st.gy);
+  }
+
+  _aiFindNearest(ai, list) {
+    let best = null;
+    let bestDist = Infinity;
+    for (const st of list) {
+      if (!this._aiCanReachStation(ai, st)) continue;
+      const d = Math.abs(st.x - ai.x) + Math.abs(st.y - ai.y);
+      if (d < bestDist) { bestDist = d; best = st; }
+    }
+    return best;
+  }
+
+  _aiCountItemInKitchen(targetId, myStations, teamChefs) {
+    let n = 0;
+    for (const st of myStations) {
+      if (st.item?.kind === 'item' && st.item.id === targetId) n++;
+      if (st.item?.kind === 'plate' && st.item.ingredients.includes(targetId)) n++;
+      if ((st.state === 'COOKING' || st.state === 'SLICING') && st.cookTarget === targetId) n++;
+      if (st.type === 'chop' && st.state === 'RAW_PLACED' && window.ITEMS_META[st.item?.id]?.chopTo === targetId) n++;
+    }
+    for (const c of teamChefs) {
+      if (c.held?.kind === 'item' && c.held.id === targetId) n++;
+      if (c.held?.kind === 'plate' && c.held.ingredients.includes(targetId)) n++;
+    }
+    return n;
+  }
+
   updateAIChef(ai, dt) {
     if (!ai || ai.path.length > 0 || ai.activeAction) return;
     ai.aiThinkAccum += dt;
-    if (ai.aiThinkAccum < 1.1) return;
+    if (ai.aiThinkAccum < 0.45) return;
     ai.aiThinkAccum = 0;
 
+    const RL = window.RecipeLogic;
     const myStations = this.playMode === '2v2'
       ? this.stations.filter((s) => s.team === ai.team)
       : this.stations;
     if (!myStations.length) return;
 
-    // 1. 優先幫忙清理我方區域的老鼠或積水！
+    const teamChefs = this.chefs.filter((c) => this.playMode !== '2v2' || c.team === ai.team);
+    const otherTeammates = teamChefs.filter((c) => c.id !== ai.id);
+    const isClaimedByTeammate = (st) => otherTeammates.some((o) => o.pendingStation?.idx === st.idx || o.activeAction?.stationIdx === st.idx);
+    const serveSt = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'serve'));
+    const trashSt = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'trash'));
+    const emptyCounters = myStations.filter((s) => s.type === 'counter' && !s.item && !isClaimedByTeammate(s));
+
+    // ===== A. 手上有東西時的真實逐步處理邏輯 =====
+    if (ai.held) {
+      const h = ai.held;
+
+      // A1. 焦黑食物 -> 立刻丟垃圾桶
+      if (h.kind === 'burnt') {
+        if (trashSt) this.commandChefToStation(ai, trashSt);
+        return;
+      }
+
+      // A2. 髒碟 -> 拿去空洗碗槽清洗
+      if (h.kind === 'dirty_plate') {
+        const sink = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'sink' && s.state === 'EMPTY'));
+        if (sink) { this.commandChefToStation(ai, sink); return; }
+      }
+
+      // A3. 碟子：若已完成且符合任一客人訂單 -> 立刻送上出菜口！
+      if (h.kind === 'plate') {
+        const done = RL.matchCompletedRecipe(h, this.levelData);
+        if (done && this.orders.some((o) => o.recipeId === done.id) && serveSt) {
+          this.commandChefToStation(ai, serveSt);
+          return;
+        }
+        // 尋找可以直接裝進這個碟子的熟食／已切配料（爐具、砧板、切片機、工作台）
+        const addSource = this._aiFindNearest(ai, myStations.filter((s) => {
+          if (isClaimedByTeammate(s)) return false;
+          if (['stove', 'fryer', 'oven', 'rice_cooker', 'wok', 'steamer'].includes(s.type) && ['COOKED_READY', 'OVERCOOKING'].includes(s.state)) {
+            return RL.canAddToPlate(h, s.item, this.levelData);
+          }
+          if ((s.type === 'chop' || s.type === 'slicer') && s.state === 'CHOPPED_READY' && window.ITEMS_META[s.item?.id]?.noCookPlatable) {
+            return RL.canAddToPlate(h, s.item, this.levelData);
+          }
+          if (s.type === 'counter' && s.item?.kind === 'item') {
+            return RL.canAddToPlate(h, s.item, this.levelData);
+          }
+          return false;
+        }));
+        if (addSource) { this.commandChefToStation(ai, addSource); return; }
+
+        // 沒東西立刻可裝 -> 把碟子放到空工作台，空出手來繼續備料！
+        const cEmpty = this._aiFindNearest(ai, emptyCounters);
+        if (cEmpty) { this.commandChefToStation(ai, cEmpty); return; }
+        return;
+      }
+
+      // A4. 生薄餅 -> 齊全就入焗爐，未齊就放工作台等加料
+      if (h.kind === 'raw_pizza') {
+        if (RL.resolveRawPizzaOutput(h)) {
+          const oven = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'oven' && s.state === 'EMPTY'));
+          if (oven) { this.commandChefToStation(ai, oven); return; }
+        }
+        const cEmpty = this._aiFindNearest(ai, emptyCounters);
+        if (cEmpty) { this.commandChefToStation(ai, cEmpty); return; }
+        return;
+      }
+
+      // A5. 生點心 -> 放入空竹蒸籠！
+      if (h.kind === 'raw_dimsum') {
+        const steamer = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'steamer' && s.state === 'EMPTY'));
+        if (steamer) { this.commandChefToStation(ai, steamer); return; }
+        const cEmpty = this._aiFindNearest(ai, emptyCounters);
+        if (cEmpty) { this.commandChefToStation(ai, cEmpty); return; }
+        return;
+      }
+
+      // A6. 單一食材：判斷要切、要進切片機、要下鍋、要組薄餅/點心，還是裝碟！
+      if (h.kind === 'item') {
+        const meta = window.ITEMS_META[h.id];
+        // 需要切菜：優先放空切片機（若可切片），否則放空砧板
+        if (meta?.chopTo) {
+          if (meta.sliceable) {
+            const slicer = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'slicer' && s.state === 'EMPTY' && !isClaimedByTeammate(s)));
+            if (slicer) { this.commandChefToStation(ai, slicer); return; }
+          }
+          const board = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'chop' && s.state === 'EMPTY' && !isClaimedByTeammate(s)));
+          if (board) { this.commandChefToStation(ai, board); return; }
+        }
+
+        // 需要下鍋（平底鍋 / 炸爐 / 電飯煲 / 大火鑊）
+        if (meta?.cookIn) {
+          // 特例：第 4 關的去殼蝦仁若要包燒賣，先檢查是否有點心皮在工作台等著包！
+          if (this.levelData.id === 'level4' && h.id === 'shrimp_peeled') {
+            const dsTarget = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'counter' && s.item && RL.tryCombineRawDimsum(s.item, h)));
+            if (dsTarget) { this.commandChefToStation(ai, dsTarget); return; }
+          } else {
+            const app = this._aiFindNearest(ai, myStations.filter((s) => s.type === meta.cookIn && s.state === 'EMPTY' && !isClaimedByTeammate(s)));
+            if (app) { this.commandChefToStation(ai, app); return; }
+          }
+        }
+
+        // 第 3 關生薄餅組裝 / 第 4 關生點心組裝
+        const pizzaCounter = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'counter' && s.item && RL.tryCombineRawPizza(s.item, h)));
+        if (pizzaCounter) { this.commandChefToStation(ai, pizzaCounter); return; }
+
+        const dimsumCounter = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'counter' && s.item && RL.tryCombineRawDimsum(s.item, h)));
+        if (dimsumCounter) { this.commandChefToStation(ai, dimsumCounter); return; }
+
+        // 若可以裝進工作台上的碟子 -> 直接裝盤！
+        if (meta?.platable) {
+          const plateCounter = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'counter' && s.item?.kind === 'plate' && RL.canAddToPlate(s.item, h, this.levelData)));
+          if (plateCounter) { this.commandChefToStation(ai, plateCounter); return; }
+        }
+
+        // 暫無空設備或碟子 -> 先整齊放上空工作台（讓自己或人類隊友接手！）
+        const cEmpty = this._aiFindNearest(ai, emptyCounters);
+        if (cEmpty) { this.commandChefToStation(ai, cEmpty); return; }
+        if (trashSt) this.commandChefToStation(ai, trashSt);
+        return;
+      }
+      return;
+    }
+
+    // ===== B. 空手時的合作決策（像真人搭檔一樣分工！） =====
+
+    // B1. 搶救快燒焦或已煮熟的鍋具／焗爐／蒸籠！
+    const urgentCooker = this._aiFindNearest(ai, myStations.filter((s) =>
+      ['stove', 'fryer', 'oven', 'rice_cooker', 'wok', 'steamer'].includes(s.type)
+      && ['OVERCOOKING', 'COOKED_READY', 'BURNT'].includes(s.state)
+      && !isClaimedByTeammate(s)
+    ));
+    if (urgentCooker) { this.commandChefToStation(ai, urgentCooker); return; }
+
+    // B2. 主動幫忙趕老鼠或清積水！
     const haz = this.hazards.find((h) => {
       if (h.telegraphing) return false;
       if (this.playMode === '2v2') {
@@ -1860,7 +2173,7 @@ class KitchenScene extends Phaser.Scene {
       }
       return true;
     });
-    if (haz && Math.random() < 0.65) {
+    if (haz) {
       const nav = this.findBestAdjacentPath(ai, haz.gx, haz.gy);
       if (nav) {
         if (nav.adjacent) this.interactWithHazard(ai, haz);
@@ -1869,39 +2182,88 @@ class KitchenScene extends Phaser.Scene {
       }
     }
 
-    // 2. 幫忙處理待切的砧板
-    const rawBoard = myStations.find((s) => s.type === 'chop' && s.state === 'RAW_PLACED' && !s.choppingBy);
-    if (rawBoard && !ai.held) {
-      this.commandChefToStation(ai, rawBoard);
-      return;
+    // B3. 若工作台上已有「組裝完成且符合訂單的碟子」 -> 立刻拿去出菜！
+    const readyDishCounter = this._aiFindNearest(ai, myStations.filter((s) => {
+      if (s.type !== 'counter' || s.item?.kind !== 'plate' || isClaimedByTeammate(s)) return false;
+      const done = RL.matchCompletedRecipe(s.item, this.levelData);
+      return done && this.orders.some((o) => o.recipeId === done.id);
+    }));
+    if (readyDishCounter) { this.commandChefToStation(ai, readyDishCounter); return; }
+
+    // B4. 若有未洗完的洗碗槽 -> 接手洗淨；若碟子剩 <= 1 且有髒碟 -> 去收髒碟洗碗！
+    const washingSink = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'sink' && s.state === 'WASHING' && !s.washingBy));
+    if (washingSink) { this.commandChefToStation(ai, washingSink); return; }
+    const totalCleanPlates = myStations.filter((s) => s.type === 'plates').reduce((a, b) => a + b.plateCount, 0);
+    if (totalCleanPlates <= 1) {
+      const ret = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'return' && s.dirtyCount > 0 && !isClaimedByTeammate(s)));
+      if (ret) { this.commandChefToStation(ai, ret); return; }
     }
 
-    // 3. 依訂單節奏協助備餐並上菜
-    const targetOrder = this.orders[0];
-    if (!targetOrder) return;
-    const serveSt = myStations.find((s) => s.type === 'serve');
+    // B5. 幫忙切完砧板上的生食材（真切 1.6 秒！）
+    const rawBoard = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'chop' && s.state === 'RAW_PLACED' && !s.choppingBy && !isClaimedByTeammate(s)));
+    if (rawBoard) { this.commandChefToStation(ai, rawBoard); return; }
 
-    if (ai.held && ai.held.kind === 'plate' && window.RecipeLogic.matchCompletedRecipe(ai.held, this.levelData)) {
-      if (serveSt) this.commandChefToStation(ai, serveSt);
-      return;
+    // B6. 若工作台上有已組裝好的生薄餅／生點心 -> 拿起來入焗爐／竹蒸籠！
+    const readyRawSpecial = this._aiFindNearest(ai, myStations.filter((s) => {
+      if (s.type !== 'counter' || !s.item || isClaimedByTeammate(s)) return false;
+      if (s.item.kind === 'raw_pizza' && RL.resolveRawPizzaOutput(s.item)) {
+        return myStations.some((o) => o.type === 'oven' && o.state === 'EMPTY');
+      }
+      if (s.item.kind === 'raw_dimsum' && RL.resolveRawDimsumOutput(s.item)) {
+        return myStations.some((o) => o.type === 'steamer' && o.state === 'EMPTY');
+      }
+      return false;
+    }));
+    if (readyRawSpecial) { this.commandChefToStation(ai, readyRawSpecial); return; }
+
+    // B7. 從砧板或自動切片機拿走已切好的食材（去下鍋、組合或裝碟）
+    const readyChop = this._aiFindNearest(ai, myStations.filter((s) =>
+      (s.type === 'chop' || s.type === 'slicer') && s.state === 'CHOPPED_READY' && !isClaimedByTeammate(s)
+    ));
+    if (readyChop) { this.commandChefToStation(ai, readyChop); return; }
+
+    // B8. 檢查檯面上是否有「已備好可裝碟食材」，若檯面尚無相容碟子 -> 去拿一隻乾淨碟來裝盤！
+    const waitingPlatable = myStations.find((s) => s.type === 'counter' && s.item?.kind === 'item' && window.ITEMS_META[s.item.id]?.platable);
+    const hasOpenPlate = myStations.some((s) => s.type === 'counter' && s.item?.kind === 'plate');
+    if (waitingPlatable && !hasOpenPlate) {
+      const rack = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'plates' && s.plateCount > 0));
+      if (rack) { this.commandChefToStation(ai, rack); return; }
+    }
+    // 若檯面上已有碟子且另一處工作台有相容食材 -> 拿該食材去合進碟子！
+    if (hasOpenPlate) {
+      const targetPlateSt = myStations.find((s) => s.type === 'counter' && s.item?.kind === 'plate');
+      const looseIng = this._aiFindNearest(ai, myStations.filter((s) =>
+        s.type === 'counter' && s.item?.kind === 'item' && !isClaimedByTeammate(s) && RL.canAddToPlate(targetPlateSt.item, s.item, this.levelData)
+      ));
+      if (looseIng) { this.commandChefToStation(ai, looseIng); return; }
     }
 
-    ai._aiStep = (ai._aiStep || 0) + 1;
-    if (ai._aiStep === 1) {
-      const crate = myStations.find((s) => s.type === 'crate');
-      if (crate) this.commandChefToStation(ai, crate);
-    } else if (ai._aiStep === 2) {
-      const chop = myStations.find((s) => s.type === 'chop');
-      if (chop) this.commandChefToStation(ai, chop);
-    } else if (ai._aiStep === 3) {
-      const cooker = myStations.find((s) => ['stove', 'fryer', 'oven', 'rice_cooker', 'wok', 'steamer'].includes(s.type));
-      if (cooker) this.commandChefToStation(ai, cooker);
-    } else {
-      ai._aiStep = 0;
-      const rec = this.levelData.recipes.find((r) => r.id === targetOrder.recipeId) || this.levelData.recipes[0];
-      ai.held = { kind: 'plate', ingredients: [...rec.ingredients] };
-      this.renderChefHeld(ai);
-      if (serveSt) this.commandChefToStation(ai, serveSt);
+    // B9. 根據目前客人訂單，挑選最欠缺的「原始食材箱」開始真實備料（與人類隊友錯開！）
+    if (!this.orders.length) return;
+    // 若同隊有多位廚師，AI 優先協助第 1 張訂單缺少的材料，若第 1 張已在處理則備第 2 張！
+    const aiRank = teamChefs.findIndex((c) => c.id === ai.id);
+    const orderedCandidates = this.orders.length > 1 && aiRank % 2 === 1
+      ? [this.orders[1], this.orders[0], ...this.orders.slice(2)]
+      : this.orders;
+
+    for (const ord of orderedCandidates) {
+      const rec = this.levelData.recipes.find((r) => r.id === ord.recipeId);
+      if (!rec) continue;
+      // 決定這張食譜需要準備的清單（薄餅/點心用 rawParts，其餘用 ingredients）
+      const neededList = rec.rawParts ? rec.rawParts : rec.ingredients;
+      for (const reqItemId of neededList) {
+        if (this._aiCountItemInKitchen(reqItemId, myStations, teamChefs) > 0) continue;
+        // 檢查對應的原始食材是否已經在備料途中
+        const chain = this._getRawChainForItem(reqItemId);
+        if (chain.choppedId && this._aiCountItemInKitchen(chain.choppedId, myStations, teamChefs) > 0) continue;
+        if (this._aiCountItemInKitchen(chain.rawId, myStations, teamChefs) > 0) continue;
+
+        const crate = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'crate' && s.crateItem === chain.rawId));
+        if (crate) {
+          this.commandChefToStation(ai, crate);
+          return;
+        }
+      }
     }
   }
 
@@ -2007,8 +2369,12 @@ class KitchenScene extends Phaser.Scene {
       const pct = Math.min(1, st.progress / window.GAME_CONSTANTS.CHOP_DURATION);
       st.barBg.setVisible(true);
       st.barFill.setVisible(true).setFillStyle(0x34d399).setSize(68 * pct, 8);
+    } else if (st.state === 'SLICING') {
+      const pct = Math.min(1, st.progress / st.cookDuration);
+      st.barBg.setVisible(true);
+      st.barFill.setVisible(true).setFillStyle(0x38bdf8).setSize(68 * pct, 8);
     } else if (st.state === 'CHOPPED_READY') {
-      st.stateIcon.setText('✓ 切好').setColor('#86efac').setVisible(true);
+      st.stateIcon.setText(st.type === 'slicer' ? '⚡ 切好' : '✓ 切好').setColor(st.type === 'slicer' ? '#7dd3fc' : '#86efac').setVisible(true);
     } else if (st.state === 'COOKING') {
       const pct = Math.min(1, st.progress / st.cookDuration);
       st.barBg.setVisible(true);
@@ -2082,8 +2448,11 @@ class KitchenScene extends Phaser.Scene {
     let label = '';
     if (st.type === 'crate') label = `食材箱：${window.ITEMS_META[st.crateItem]?.name || ''}`;
     else if (st.type === 'chop') {
-      label = st.state === 'EMPTY' ? '砧板（放入生食材）'
-        : st.state === 'RAW_PLACED' ? `切菜 ${st.progress.toFixed(1)}s / 2.5s` : '切好完成！點擊拿取';
+      label = st.state === 'EMPTY' ? `砧板（手切 ${window.GAME_CONSTANTS.CHOP_DURATION}s）`
+        : st.state === 'RAW_PLACED' ? `切菜 ${st.progress.toFixed(1)}s / ${window.GAME_CONSTANTS.CHOP_DURATION}s` : '切好完成！點擊拿取';
+    } else if (st.type === 'slicer') {
+      label = st.state === 'EMPTY' ? '⚡ 自動切片機（放入自動切 2s）'
+        : st.state === 'SLICING' ? `⚡ 自動切片 ${st.progress.toFixed(1)}s / ${st.cookDuration}s` : '⚡ 切片完成！點擊拿取';
     } else if (eqNames[st.type]) {
       const nm = eqNames[st.type];
       if (st.state === 'EMPTY') label = `${nm}（空閒）`;
@@ -2400,8 +2769,13 @@ window.UIController = {
     setVal('inp-room', '');
     this.selectedTeam = saved.team === 'blue' ? 'blue' : 'red';
     this.roomMode = this.selectedMode === '2v2' ? '2v2' : 'coop';
+    const savedMin = parseInt(localStorage.getItem('op64_duration_min') || '3', 10);
+    this.selectedDurationMin = [3, 4, 5].includes(savedMin) ? savedMin : 3;
+    this.deferredInstallPrompt = null;
 
+    this.initPwaInstall();
     this.bindEvents();
+    this.syncDurationPills();
     this.setLobbyStep(1);
     this.syncMpChrome();
     this.renderWalletAndDaily();
@@ -2423,7 +2797,7 @@ window.UIController = {
       this.roomMode = mode;
       if (cfg.levelId) this.selectedLevelId = cfg.levelId;
       window.NET.markMatchStarted(this.selectedLevelId, mode);
-      this.launchMatch(this.selectedLevelId, mode, this.selectedCharId);
+      this.launchMatch(this.selectedLevelId, mode, this.selectedCharId, null, cfg.durationSec || this.selectedDurationMin * 60);
     };
     window.NET.onSeatAiTakeover = (payload) => {
       if (!payload || !this.scene) return;
@@ -2481,15 +2855,52 @@ window.UIController = {
     this.setMpStatus(`已回到房間 #${resumed.roomCode}。把房號告訴還沒進來的同學。`);
   },
 
+  initPwaInstall() {
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+    const installBtn = document.getElementById('btn-install-pwa');
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      this.deferredInstallPrompt = e;
+      if (installBtn) {
+        installBtn.classList.remove('hidden');
+        installBtn.classList.add('ready');
+      }
+    });
+    window.addEventListener('appinstalled', () => {
+      this.deferredInstallPrompt = null;
+      if (installBtn) installBtn.classList.add('hidden');
+      this.showToastBanner('🎉 已安裝 OVERPIXEL! 64 至手機桌面！', 'ok');
+    });
+    installBtn?.addEventListener('click', async () => {
+      window.SFX.tap();
+      if (this.deferredInstallPrompt) {
+        this.deferredInstallPrompt.prompt();
+        await this.deferredInstallPrompt.userChoice.catch(() => {});
+        this.deferredInstallPrompt = null;
+      } else {
+        this.showToastBanner('📲 iPhone：點 Safari 分享鈕→「加入主畫面」；Android：點 Chrome 右上選單→「安裝應用程式」', 'info');
+      }
+    });
+  },
+
+  syncDurationPills() {
+    document.querySelectorAll('.dur-pill').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.min) === this.selectedDurationMin);
+    });
+  },
+
   onAssetsReady(loadedSheets) {
     this.scene = this.game.scene.getScene('KitchenScene');
     this.renderCharacterGrid();
     this.renderLevelCards();
+    const totalSheets = Object.keys(window.ASSET_MANIFEST.sheets).length;
     const badge = document.getElementById('asset-status-badge');
     if (badge) {
       badge.textContent = loadedSheets.length
-        ? `✨ 64-Bit Hi-Bit 圖集就緒 (${loadedSheets.length}/6)`
-        : '🎨 64-Bit 程序化貼圖就緒';
+        ? `✨ 64-Bit 圖集 (${loadedSheets.length}/${totalSheets})`
+        : '🎨 64-Bit 貼圖就緒';
     }
   },
 
@@ -2510,7 +2921,7 @@ window.UIController = {
     const lv = window.RecipeLogic.getLevelById(this.selectedLevelId);
     const el = document.getElementById('lobby-selection-summary');
     if (el) {
-      el.innerHTML = `目前選擇：<strong>${modeNames[this.selectedMode]}</strong> ｜ <strong>${ch.name}</strong>（${ch.perkTitle}）｜ <strong>${lv.icon} ${lv.name}</strong>`;
+      el.innerHTML = `目前選擇：<strong>${modeNames[this.selectedMode]}</strong> ｜ <strong>${ch.name}</strong> ｜ <strong>${lv.icon} ${lv.name}</strong> ｜ <strong>⏱ ${this.selectedDurationMin} 分鐘</strong>`;
     }
     const startBtn = document.getElementById('btn-start-game');
     if (startBtn) {
@@ -2554,6 +2965,17 @@ window.UIController = {
     document.getElementById('btn-back-step-1')?.addEventListener('click', () => { window.SFX.tap(); this.setLobbyStep(1); });
     document.getElementById('btn-back-step-2')?.addEventListener('click', () => { window.SFX.tap(); this.setLobbyStep(2); });
 
+    // 遊玩時間選擇（3 / 4 / 5 分鐘）
+    document.querySelectorAll('.dur-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        window.SFX.tap();
+        this.selectedDurationMin = Number(btn.dataset.min) || 3;
+        try { localStorage.setItem('op64_duration_min', String(this.selectedDurationMin)); } catch (_) {}
+        this.syncDurationPills();
+        this.updateSummaryBar();
+      });
+    });
+
     // 啟動遊戲（已連線時由房主開局，不必等其他人按準備）
     document.getElementById('btn-start-game')?.addEventListener('click', () => this.startSelectedMatch());
     document.getElementById('btn-host-start')?.addEventListener('click', () => this.startSelectedMatch());
@@ -2564,7 +2986,7 @@ window.UIController = {
       const dc = window.DailyChallengeManager.getTodayChallenge();
       window.NET.nickname = document.getElementById('inp-nickname')?.value.trim() || '主廚';
       this.activeDailyConfig = dc;
-      this.launchMatch(dc.levelId, 'solo', this.selectedCharId, dc);
+      this.launchMatch(dc.levelId, 'solo', this.selectedCharId, dc, this.selectedDurationMin * 60);
     });
 
     // 商店彈窗 (#9 廚具升級與金幣錢包)
@@ -2957,13 +3379,14 @@ window.UIController = {
       const mode = window.NET.playMode === '2v2' ? '2v2' : 'coop';
       this.selectedMode = mode;
       this.roomMode = mode;
+      const durationSec = this.selectedDurationMin * 60;
       window.NET.markMatchStarted(this.selectedLevelId, mode);
-      window.NET.broadcastStartMatch({ levelId: this.selectedLevelId, playMode: mode });
-      this.launchMatch(this.selectedLevelId, mode, this.selectedCharId, null);
+      window.NET.broadcastStartMatch({ levelId: this.selectedLevelId, playMode: mode, durationSec });
+      this.launchMatch(this.selectedLevelId, mode, this.selectedCharId, null, durationSec);
       return;
     }
 
-    this.launchMatch(this.selectedLevelId, this.selectedMode, this.selectedCharId, null);
+    this.launchMatch(this.selectedLevelId, this.selectedMode, this.selectedCharId, null, this.selectedDurationMin * 60);
   },
 
   onReconnectStatus(info) {
@@ -3135,10 +3558,11 @@ window.UIController = {
     }).join('');
   },
 
-  launchMatch(levelId, playMode, charId, dailyConfig = null) {
+  launchMatch(levelId, playMode, charId, dailyConfig = null, durationSec = null) {
     this.selectedLevelId = levelId;
     this.selectedMode = playMode;
     this.selectedCharId = charId || this.selectedCharId;
+    const useSec = durationSec || (this.selectedDurationMin * 60);
 
     document.getElementById('level-select-screen')?.classList.add('hidden');
     document.getElementById('mp-modal')?.classList.add('hidden');
@@ -3158,7 +3582,7 @@ window.UIController = {
     }
 
     if (!this.scene) this.scene = this.game.scene.getScene('KitchenScene');
-    this.scene.buildLevel(levelId, playMode, this.selectedCharId, true, dailyConfig);
+    this.scene.buildLevel(levelId, playMode, this.selectedCharId, true, dailyConfig, useSec);
     requestAnimationFrame(() => this.game?.scale?.refresh());
   },
 
@@ -3235,7 +3659,7 @@ window.UIController = {
       document.getElementById('hud-blue-score').textContent = state.scores.blue || 0;
     } else {
       document.getElementById('hud-score').textContent = state.score;
-      document.getElementById('hud-coins').textContent = state.coins;
+      document.getElementById('hud-coins').textContent = window.ShopManager.getCoins();
       document.getElementById('hud-combo').textContent = `x${state.combo}`;
       const stars = state.level.starTargets.filter((t) => state.score >= t).length;
       document.getElementById('hud-stars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
@@ -3287,6 +3711,7 @@ window.UIController = {
         <div class="order-card ${o.isVip ? 'vip-order' : ''} ${idx === 0 ? 'first-order' : ''} ${pct < 28 ? 'urgent' : ''}" title="${o.name}（點擊看食譜）">
           <div class="order-top-strip">
             <span class="cust-seq">${custBadge}</span>
+            <span class="order-title-inline">${o.name}</span>
             <span class="cust-sec">${Math.ceil(o.timeLeft)}s</span>
           </div>
           <div class="order-timer"><div class="order-timer-fill" style="width:${pct}%;background:${barCol}"></div></div>
@@ -3297,7 +3722,6 @@ window.UIController = {
               ${procIcon ? `<span class="ing-proc-ic" title="烹調設備">${procIcon}</span>` : ''}
             </div>
           </div>
-          <div class="order-foot-name">${o.name}</div>
         </div>
       `;
     }).join('');
