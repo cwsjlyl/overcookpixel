@@ -14,15 +14,15 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <title>OVERPIXEL! 64 — 64-Bit Hi-Bit 廚房大冒險</title>
-  <link rel="stylesheet" href="css/style.css?v=20261222a">
+  <link rel="stylesheet" href="css/style.css?v=20261222b">
   <script defer src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script defer src="js/levels.js?v=20261222a"></script>
-  <script defer src="js/audio.js?v=20261222a"></script>
-  <script defer src="js/assets.js?v=20261222a"></script>
-  <script defer src="js/net-config.js?v=20261222a"></script>
-  <script defer src="js/network.js?v=20261222a"></script>
-  <script defer src="js/game.js?v=20261222a"></script>
+  <script defer src="js/levels.js?v=20261222b"></script>
+  <script defer src="js/audio.js?v=20261222b"></script>
+  <script defer src="js/assets.js?v=20261222b"></script>
+  <script defer src="js/net-config.js?v=20261222b"></script>
+  <script defer src="js/network.js?v=20261222b"></script>
+  <script defer src="js/game.js?v=20261222b"></script>
 </head>
 <body>
 <div id="app-shell">
@@ -44,6 +44,7 @@
         </div>
 
         <div class="clock-badge" id="hud-clock">03:00</div>
+        <div class="endless-pill hidden" id="hud-endless-pill" title="無盡高峰波次與剩餘生命">♾️W1 ❤️×5</div>
       </section>
 
       <nav class="hud-actions" aria-label="遊戲控制按鈕">
@@ -56,6 +57,7 @@
 
     <!-- 右上角：客人點餐圖案佇列（依序由左至右，點卡可看食譜） -->
     <section class="customer-orders-wrap" aria-label="右上角客人點餐區">
+      <span id="hud-blackout-pill" class="blackout-pill hidden">💡 停電 9s</span>
       <span id="hud-fever-pill" class="fever-pill hidden">🔥×1.5</span>
       <div id="order-queue"></div>
     </section>
@@ -109,6 +111,7 @@
           <span class="asset-pill" id="asset-status-badge">⏳ 載入 64-Bit 圖集中...</span>
           <span class="wallet-pill"><span class="ui-ic ic-coin sm"></span><span id="lobby-wallet-coins">100 金幣</span></span>
           <button type="button" class="btn-shop arcade-btn-gold" id="btn-open-shop"><span class="ui-ic ic-shop sm"></span> 廚具商店</button>
+          <button type="button" class="btn-ach arcade-btn-wood" id="btn-open-ach">🏅 成就牆 <span id="lobby-ach-count">(0/14)</span></button>
           <button type="button" class="btn-lb arcade-btn-wood" id="btn-open-lb"><span class="ui-ic ic-trophy sm"></span> 排行榜</button>
           <button type="button" class="btn-mp arcade-btn-blue" id="btn-open-mp"><span class="ui-ic ic-globe sm"></span> 多人連線</button>
           <button type="button" class="btn-install arcade-btn-wood" id="btn-install-pwa" title="將遊戲安裝到手機桌面">📲 安裝App</button>
@@ -153,8 +156,15 @@
           <button type="button" class="mode-card" data-mode="2v2">
             <div class="mode-emblem-wrap"><span class="ui-ic ic-2v2 lg"></span></div>
             <h3>四人遊戲 (2v2 紅藍對戰)</h3>
-            <p>紅隊 2 人 vs 藍隊 2 人。離線由 AI 補滿；連線最多 4 位真人（每隊 2 人），空位一樣由 AI 補上。房主不必等全員準備即可開始。</p>
+            <p>紅隊 2 人 vs 藍隊 2 人。離線由 AI 補滿；連線最多 4 位真人（每隊 2 人），空位一樣由 AI 補上。</p>
             <span class="mode-tag">4 人組隊 · 紅藍 2v2</span>
+          </button>
+
+          <button type="button" class="mode-card endless-card" data-mode="endless">
+            <div class="mode-emblem-wrap"><span class="mode-emoji-emblem">♾️</span></div>
+            <h3>無盡高峰模式 (Endless Rush)</h3>
+            <p>開局 65 秒與 5 顆愛心！每次上菜自動加時、每 5 單升溫下一波並提高積分倍率，挑戰極限波次！</p>
+            <span class="mode-tag endless-tag">🔥 波次升溫 · 出菜加時</span>
           </button>
         </div>
 
@@ -280,21 +290,49 @@
     </div>
   </div>
 
-  <!-- 🏪 餐廳金幣商店與廚具升級彈窗 (#9) -->
-  <div id="shop-modal" class="overlay-backdrop hidden" role="dialog" aria-label="廚具金幣升級商店">
+  <!-- 🏪 餐廳豪華金幣商店（廚具升級 / 外觀特效 / 特殊能力裝備） -->
+  <div id="shop-modal" class="overlay-backdrop hidden" role="dialog" aria-label="廚具外觀與能力商店">
     <div class="shop-card">
       <div class="mp-header">
-        <h2>🏪 餐廳金幣商店 · 永久廚具升級</h2>
+        <h2>🏪 廚神豪華商店 · 升級、外觀與特殊裝備</h2>
         <div class="inline-row">
           <span class="wallet-pill" id="shop-wallet-coins">🪙 目前金庫：100 金幣</span>
           <button type="button" class="hud-btn" id="btn-close-shop">✕ 關閉</button>
         </div>
       </div>
       <div class="shop-top-strip">
-        <span>💡 所有升級會永久保存並自動套用於所有角色、單人、合作、2v2 與每日挑戰賽！</span>
+        <span>💡 購買後永久保存！外觀與特殊能力可隨時穿戴開關，套用於所有模式！</span>
         <button type="button" class="btn-daily-go" id="btn-daily-checkin">🎁 每日簽到領取 +150🪙</button>
       </div>
+      <div class="shop-tabs" role="tablist">
+        <button type="button" class="shop-tab active" data-shop-tab="upgrades">🔧 廚具升級 (9)</button>
+        <button type="button" class="shop-tab" data-shop-tab="cosmetics">✨ 廚師外觀特效 (5)</button>
+        <button type="button" class="shop-tab" data-shop-tab="abilities">⚡ 特殊能力裝備 (4)</button>
+      </div>
       <div id="shop-upgrades-grid" class="shop-upgrades-grid"></div>
+    </div>
+  </div>
+
+  <!-- 🏅 雙人共用料理成就徽章牆 -->
+  <div id="ach-modal" class="overlay-backdrop hidden" role="dialog" aria-label="雙人共用料理成就徽章牆">
+    <div class="shop-card">
+      <div class="mp-header">
+        <h2>🏅 雙人共用料理成就徽章牆</h2>
+        <div class="inline-row">
+          <span class="wallet-pill" id="ach-progress-pill">已解鎖 0 / 14</span>
+          <button type="button" class="hud-btn" id="btn-close-ach">✕ 關閉</button>
+        </div>
+      </div>
+      <div class="shop-top-strip">
+        <span>🤝 雙人合作解鎖共用徽章時，兩位隊友將同步獲得榮譽徽章與金幣獎勵！</span>
+      </div>
+      <div class="shop-tabs" role="tablist">
+        <button type="button" class="ach-tab active" data-ach-cat="all">🌟 全部成就 (14)</button>
+        <button type="button" class="ach-tab" data-ach-cat="coop">🤝 雙人共用 (5)</button>
+        <button type="button" class="ach-tab" data-ach-cat="skill">🔥 技巧與事件 (5)</button>
+        <button type="button" class="ach-tab" data-ach-cat="master">♾️ 無盡與收藏 (4)</button>
+      </div>
+      <div id="ach-wall-grid" class="ach-wall-grid"></div>
     </div>
   </div>
 
@@ -307,6 +345,7 @@
       </div>
       <div class="lb-tabs">
         <button type="button" class="lb-tab active" data-tab="daily">📅 今日挑戰</button>
+        <button type="button" class="lb-tab" data-tab="endless">♾️ 無盡高峰</button>
         <button type="button" class="lb-tab" data-tab="level1">🍔 傳統餐廳</button>
         <button type="button" class="lb-tab" data-tab="level2">🌊 水上餐廳</button>
         <button type="button" class="lb-tab" data-tab="level3">🍕 快餐店</button>

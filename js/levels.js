@@ -12,10 +12,13 @@ window.GAME_CONSTANTS = {
   OVERCOOK_LIMIT: 9.0,
   OVERCOOK_WARN_AT: 4.0,
   WASH_DURATION: 1.8,
+  REPAIR_DURATION: 1.5,
   DIRTY_RETURN_DELAY: 5.0,
   MOP_DURATION: 1.2,
   FEVER_STREAK: 3,
-  FEVER_DURATION: 15.0
+  FEVER_DURATION: 15.0,
+  ENDLESS_START_SEC: 65,
+  ENDLESS_MAX_HEARTS: 5
 };
 
 /**
@@ -945,19 +948,131 @@ window.SHOP_UPGRADES = [
     desc: '所有客人結帳金幣與上菜小費每級 +15%',
     costs: [120, 220, 360],
     perLevelText: (lv) => `金幣與小費 +${lv * 15}%`
+  },
+  {
+    id: 'slicer_motor',
+    icon: '⚡',
+    name: '超頻切片馬達',
+    desc: '自動切片機運轉速度每級 +18%，備料效率狂飆',
+    costs: [110, 210, 350],
+    perLevelText: (lv) => `切片機加速 +${lv * 18}%`
+  },
+  {
+    id: 'golden_wrench',
+    icon: '🔧',
+    name: '黃金極速維修扳手',
+    desc: '搶修故障廚具速度每級 +35%，停電期間出菜再 +10% 分',
+    costs: [100, 190, 320],
+    perLevelText: (lv) => `搶修 +${lv * 35}% · 停電分 +${lv * 10}%`
+  },
+  {
+    id: 'aroma_patience',
+    icon: '⏳',
+    name: '舒壓香薰候餐區',
+    desc: '所有客人點餐耐心倒數時間每級 +12%，容錯空間大增',
+    costs: [110, 210, 340],
+    perLevelText: (lv) => `客人時限 +${lv * 12}%`
+  }
+];
+
+/**
+ * 商鋪 Tab 2：廚師外觀與特效裝備（一次購買，隨時自由穿戴／切換！）
+ */
+window.SHOP_COSMETICS = [
+  {
+    id: 'crown_gold',
+    slot: 'hat',
+    icon: '👑',
+    name: '黃金米芝蓮皇冠',
+    desc: '角色頭頂戴上閃耀金色小皇冠，盡顯星級主廚氣場！',
+    cost: 180,
+    previewColor: '#facc15'
+  },
+  {
+    id: 'aura_rainbow',
+    slot: 'aura',
+    icon: '🌈',
+    name: '七彩彩虹光輪',
+    desc: '腳底圓環升級為動態流動七彩霓虹光圈（手機順暢無卡頓）',
+    cost: 220,
+    previewColor: '#38bdf8'
+  },
+  {
+    id: 'aura_flame',
+    slot: 'aura',
+    icon: '🔥',
+    name: '烈焰戰神光環',
+    desc: '腳底燃起赤金熾熱光環，進入廚房氣勢壓倒全場！',
+    cost: 300,
+    previewColor: '#f97316'
+  },
+  {
+    id: 'aura_frost',
+    slot: 'aura',
+    icon: '❄️',
+    name: '極光冰晶光環',
+    desc: '腳底散發透亮冰藍星芒，搭配冰雪甜點屋絕配！',
+    cost: 280,
+    previewColor: '#7dd3fc'
+  },
+  {
+    id: 'trail_stardust',
+    slot: 'trail',
+    icon: '✨',
+    name: '星塵閃耀步履',
+    desc: '移動時腳步後方飄出輕量金色星塵粒子特效！',
+    cost: 260,
+    previewColor: '#fde047'
+  }
+];
+
+/**
+ * 商鋪 Tab 3：強力特殊能力裝備（永久解鎖，可自由啟用／關閉！）
+ */
+window.SHOP_ABILITIES = [
+  {
+    id: 'magnet_plates',
+    icon: '🧲',
+    name: '磁吸極速回碟系統',
+    desc: '出菜後髒碟回流延後 +3 秒（減少爆槽），且每次洗淨額外 +15 分！',
+    cost: 280
+  },
+  {
+    id: 'hazard_shield',
+    icon: '🛡️',
+    name: '全廚房危機防護罩',
+    desc: '老鼠／積水／廚具故障出現間隔延長 +35%，踩到積水減速減半！',
+    cost: 340
+  },
+  {
+    id: 'midas_touch',
+    icon: '💎',
+    name: '財神點金手套',
+    desc: 'VIP 美食評論家登場率 +15%，且每完成一單額外獲得 +8 🪙！',
+    cost: 380
+  },
+  {
+    id: 'backup_gen',
+    icon: '🔋',
+    name: '緊急備用發電機',
+    desc: '停電時間縮短 40%，停電期間主廚頭燈範圍加倍且全場烹調 +15%！',
+    cost: 360
   }
 ];
 
 window.ShopManager = {
   WALLET_KEY: 'op64_wallet_coins',
   UPGRADES_KEY: 'op64_shop_upgrades',
+  COSMETICS_KEY: 'op64_shop_cosmetics',
+  EQUIPPED_KEY: 'op64_shop_equipped',
+  ABILITIES_KEY: 'op64_shop_abilities',
+  ABILITY_ON_KEY: 'op64_shop_abilities_on',
   CHECKIN_KEY: 'op64_last_checkin',
 
   getCoins() {
     try {
       const raw = localStorage.getItem(this.WALLET_KEY);
       if (raw === null) {
-        // 新手開張啟動資金 100 金幣，讓玩家首局前後就能體驗商店樂趣！
         localStorage.setItem(this.WALLET_KEY, '100');
         return 100;
       }
@@ -972,9 +1087,7 @@ window.ShopManager = {
   },
 
   getUpgrades() {
-    try {
-      return JSON.parse(localStorage.getItem(this.UPGRADES_KEY) || '{}');
-    } catch (_) { return {}; }
+    try { return JSON.parse(localStorage.getItem(this.UPGRADES_KEY) || '{}'); } catch (_) { return {}; }
   },
 
   getLevel(upgradeId) {
@@ -994,7 +1107,81 @@ window.ShopManager = {
     const up = this.getUpgrades();
     up[upgradeId] = lv + 1;
     try { localStorage.setItem(this.UPGRADES_KEY, JSON.stringify(up)); } catch (_) {}
+    window.AchievementManager?.recordStat('shopBuys', 1);
     return { ok: true, newLevel: lv + 1, remaining: this.getCoins() };
+  },
+
+  // 外觀裝備（hat / aura / trail）
+  getOwnedCosmetics() {
+    try { return JSON.parse(localStorage.getItem(this.COSMETICS_KEY) || '[]'); } catch (_) { return []; }
+  },
+
+  getEquippedCosmetics() {
+    try { return JSON.parse(localStorage.getItem(this.EQUIPPED_KEY) || '{}'); } catch (_) { return {}; }
+  },
+
+  buyCosmetic(id) {
+    const def = window.SHOP_COSMETICS.find((c) => c.id === id);
+    if (!def) return { ok: false, reason: '找不到此外觀' };
+    const owned = this.getOwnedCosmetics();
+    if (owned.includes(id)) return this.toggleCosmetic(id);
+    const coins = this.getCoins();
+    if (coins < def.cost) return { ok: false, reason: `金幣不足！還差 ${def.cost - coins} 🪙` };
+    this.addCoins(-def.cost);
+    owned.push(id);
+    try { localStorage.setItem(this.COSMETICS_KEY, JSON.stringify(owned)); } catch (_) {}
+    const eq = this.getEquippedCosmetics();
+    eq[def.slot] = id;
+    try { localStorage.setItem(this.EQUIPPED_KEY, JSON.stringify(eq)); } catch (_) {}
+    window.AchievementManager?.recordStat('shopBuys', 1);
+    return { ok: true, equipped: true };
+  },
+
+  toggleCosmetic(id) {
+    const def = window.SHOP_COSMETICS.find((c) => c.id === id);
+    if (!def) return { ok: false };
+    const owned = this.getOwnedCosmetics();
+    if (!owned.includes(id)) return { ok: false };
+    const eq = this.getEquippedCosmetics();
+    const nextOn = eq[def.slot] !== id;
+    eq[def.slot] = nextOn ? id : null;
+    try { localStorage.setItem(this.EQUIPPED_KEY, JSON.stringify(eq)); } catch (_) {}
+    return { ok: true, equipped: nextOn };
+  },
+
+  // 特殊能力裝備
+  getOwnedAbilities() {
+    try { return JSON.parse(localStorage.getItem(this.ABILITIES_KEY) || '[]'); } catch (_) { return []; }
+  },
+
+  getEnabledAbilities() {
+    try { return JSON.parse(localStorage.getItem(this.ABILITY_ON_KEY) || '{}'); } catch (_) { return {}; }
+  },
+
+  buyAbility(id) {
+    const def = window.SHOP_ABILITIES.find((a) => a.id === id);
+    if (!def) return { ok: false, reason: '找不到此能力裝備' };
+    const owned = this.getOwnedAbilities();
+    if (owned.includes(id)) return this.toggleAbility(id);
+    const coins = this.getCoins();
+    if (coins < def.cost) return { ok: false, reason: `金幣不足！還差 ${def.cost - coins} 🪙` };
+    this.addCoins(-def.cost);
+    owned.push(id);
+    try { localStorage.setItem(this.ABILITIES_KEY, JSON.stringify(owned)); } catch (_) {}
+    const onMap = this.getEnabledAbilities();
+    onMap[id] = true;
+    try { localStorage.setItem(this.ABILITY_ON_KEY, JSON.stringify(onMap)); } catch (_) {}
+    window.AchievementManager?.recordStat('shopBuys', 1);
+    return { ok: true, enabled: true };
+  },
+
+  toggleAbility(id) {
+    const owned = this.getOwnedAbilities();
+    if (!owned.includes(id)) return { ok: false };
+    const onMap = this.getEnabledAbilities();
+    onMap[id] = !onMap[id];
+    try { localStorage.setItem(this.ABILITY_ON_KEY, JSON.stringify(onMap)); } catch (_) {}
+    return { ok: true, enabled: !!onMap[id] };
   },
 
   canDailyCheckIn() {
@@ -1012,14 +1199,113 @@ window.ShopManager = {
 
   getModifiers() {
     const u = this.getUpgrades();
+    const ab = this.getEnabledAbilities();
+    const ownedAb = new Set(this.getOwnedAbilities());
+    const hasAb = (id) => ownedAb.has(id) && ab[id] !== false;
     return {
       burnGraceAdd: (u.nonstick || 0) * 2.5,
       chopMult: 1 + (u.knife || 0) * 0.12,
       washMult: 1 + (u.dishwasher || 0) * 0.20,
       cookMult: 1 + (u.burner || 0) * 0.10,
       speedMult: 1 + (u.shoes || 0) * 0.08,
-      coinTipMult: 1 + (u.decor || 0) * 0.15
+      coinTipMult: 1 + (u.decor || 0) * 0.15,
+      slicerMult: 1 + (u.slicer_motor || 0) * 0.18,
+      repairMult: 1 + (u.golden_wrench || 0) * 0.35,
+      blackoutBonusAdd: (u.golden_wrench || 0) * 0.10,
+      orderTimeMult: 1 + (u.aroma_patience || 0) * 0.12,
+      cosmetics: this.getEquippedCosmetics(),
+      hasMagnetPlates: hasAb('magnet_plates'),
+      hasHazardShield: hasAb('hazard_shield'),
+      hasMidasTouch: hasAb('midas_touch'),
+      hasBackupGen: hasAb('backup_gen')
     };
+  }
+};
+
+/**
+ * 雙人共用料理成就徽章牆 (AchievementManager)
+ * 涵蓋雙人合作共用徽章、突發事件搶修、無盡高峰與收藏成就，解鎖自動送金幣！
+ */
+window.ACHIEVEMENTS_DATA = [
+  // 🤝 雙人／多人共用料理成就
+  { id: 'coop_first5',   cat: 'coop', icon: '🤝', name: '默契好拍檔',   desc: '雙人合作單局共同出餐達 5 單以上',           reward: 80  },
+  { id: 'coop_800',      cat: 'coop', icon: '💞', name: '黃金雙廚傳說', desc: '雙人合作單局攜手突破 800 分',               reward: 150 },
+  { id: 'coop_pings',    cat: 'coop', icon: '📡', name: '無聲勝有聲',   desc: '合作／2v2 累積發送快捷訊號 5 次',           reward: 60  },
+  { id: 'coop_rematch',  cat: 'coop', icon: '🔄', name: '永不散場',     desc: '多人連線完成「再玩一場」或斷線重連歸隊',     reward: 100 },
+  { id: 'versus_win',    cat: 'coop', icon: '⚔️', name: '紅藍對決王',   desc: '在四人 2v2 紅藍對戰中獲得勝利',             reward: 120 },
+  // 🔥 技巧與突發事件成就
+  { id: 'repair_3',      cat: 'skill', icon: '🔧', name: '閃電維修師',  desc: '累積搶修故障廚具達 3 次',                   reward: 100 },
+  { id: 'blackout_chef', cat: 'skill', icon: '🔦', name: '暗夜米芝蓮',  desc: '在停電事件期間依然準時成功出菜',             reward: 110 },
+  { id: 'slicer_10',     cat: 'skill', icon: '⚡', name: '切片機達人',  desc: '使用自動切片機完成切片達 10 次',            reward: 90  },
+  { id: 'hazard_10',     cat: 'skill', icon: '🛡️', name: '衛生總監',    desc: '累積驅趕老鼠／清理積水達 10 次',            reward: 100 },
+  { id: 'streak_5',      cat: 'skill', icon: '🔥', name: '五連狂熱神',  desc: '單局達成 5 連擊以上不斷線',                 reward: 120 },
+  // ♾️ 無盡高峰與收藏成就
+  { id: 'endless_w3',    cat: 'master', icon: '♾️', name: '無盡新星',   desc: '無盡高峰模式成功撐到第 3 波以上',           reward: 120 },
+  { id: 'endless_w6',    cat: 'master', icon: '🌪️', name: '高峰傳奇',   desc: '無盡高峰模式成功撐到第 6 波以上',           reward: 250 },
+  { id: 'shop_5',        cat: 'master', icon: '🛍️', name: '豪氣大買家', desc: '在商店累積購買 5 次升級／外觀／能力',       reward: 120 },
+  { id: 'stars_12',      cat: 'master', icon: '🌟', name: '星級大滿貫', desc: '全 7 大餐廳累積獲得 12 顆星以上',           reward: 200 }
+];
+
+window.AchievementManager = {
+  UNLOCKED_KEY: 'op64_ach_unlocked',
+  STATS_KEY: 'op64_ach_stats',
+  onUnlocked: null,
+
+  getUnlocked() {
+    try { return JSON.parse(localStorage.getItem(this.UNLOCKED_KEY) || '{}'); } catch (_) { return {}; }
+  },
+
+  getStats() {
+    try { return JSON.parse(localStorage.getItem(this.STATS_KEY) || '{}'); } catch (_) { return {}; }
+  },
+
+  recordStat(key, delta = 1, setMax = false) {
+    const st = this.getStats();
+    if (setMax) st[key] = Math.max(st[key] || 0, delta);
+    else st[key] = (st[key] || 0) + delta;
+    try { localStorage.setItem(this.STATS_KEY, JSON.stringify(st)); } catch (_) {}
+    this.evaluateStats(st);
+    return st[key];
+  },
+
+  unlock(id, fromPartner = false) {
+    const def = window.ACHIEVEMENTS_DATA.find((a) => a.id === id);
+    if (!def) return false;
+    const map = this.getUnlocked();
+    if (map[id]) return false;
+    map[id] = { at: Date.now(), shared: !!fromPartner };
+    try { localStorage.setItem(this.UNLOCKED_KEY, JSON.stringify(map)); } catch (_) {}
+    if (def.reward) window.ShopManager.addCoins(def.reward);
+    if (this.onUnlocked) this.onUnlocked(def, fromPartner);
+    return true;
+  },
+
+  evaluateStats(st) {
+    const s = st || this.getStats();
+    if ((s.pingsSent || 0) >= 5) this.unlock('coop_pings');
+    if ((s.repairsDone || 0) >= 3) this.unlock('repair_3');
+    if ((s.blackoutServed || 0) >= 1) this.unlock('blackout_chef');
+    if ((s.slicerDone || 0) >= 10) this.unlock('slicer_10');
+    if ((s.hazardsCleared || 0) >= 10) this.unlock('hazard_10');
+    if ((s.maxStreak || 0) >= 5) this.unlock('streak_5');
+    if ((s.maxEndlessWave || 0) >= 3) this.unlock('endless_w3');
+    if ((s.maxEndlessWave || 0) >= 6) this.unlock('endless_w6');
+    if ((s.shopBuys || 0) >= 5) this.unlock('shop_5');
+    // 計算全 7 關總星數
+    let totalStars = 0;
+    (window.LEVELS_DATA || []).forEach((lv) => {
+      try {
+        const rec = JSON.parse(localStorage.getItem(`op64_best_${lv.id}`) || '{"stars":0}');
+        totalStars += Math.min(3, rec.stars || 0);
+      } catch (_) {}
+    });
+    if (totalStars >= 12) this.unlock('stars_12');
+  },
+
+  getSummary() {
+    const map = this.getUnlocked();
+    const count = window.ACHIEVEMENTS_DATA.filter((a) => !!map[a.id]).length;
+    return { unlocked: count, total: window.ACHIEVEMENTS_DATA.length, map };
   }
 };
 
@@ -1116,6 +1402,8 @@ window.LeaderboardManager = {
       levelId: entry.levelId || 'level1',
       playMode: entry.playMode || 'solo',
       isDaily: !!entry.isDaily,
+      isEndless: entry.playMode === 'endless',
+      wave: entry.wave || 0,
       dateKey: window.DailyChallengeManager.getTodayKey(),
       score: entry.score || 0,
       maxStreak: entry.maxStreak || 0,
@@ -1134,6 +1422,9 @@ window.LeaderboardManager = {
     const today = window.DailyChallengeManager.getTodayKey();
     if (tab === 'daily') {
       return all.filter((e) => e.isDaily && e.dateKey === today).sort((a, b) => b.score - a.score).slice(0, 10);
+    }
+    if (tab === 'endless') {
+      return all.filter((e) => e.isEndless || e.playMode === 'endless').sort((a, b) => (b.wave || 0) - (a.wave || 0) || b.score - a.score).slice(0, 10);
     }
     if (tab === 'streak') {
       return [...all].sort((a, b) => b.maxStreak - a.maxStreak || b.score - a.score).slice(0, 10);

@@ -49,6 +49,7 @@ class MultiplayerManager {
     this.onReconnectStatus = null;
     this.onRoomChanged = null;
     this.onQuickPing = null;
+    this.onCoopAchievement = null;
 
     var self = this;
     this._reconnectBudget = window.OP64_NET.createReconnectBudget({
@@ -340,6 +341,8 @@ class MultiplayerManager {
       if (this.onRematchRequest) this.onRematchRequest(payload);
     } else if (event === 'QUICK_PING') {
       if (this.onQuickPing) this.onQuickPing(payload);
+    } else if (event === 'COOP_ACHIEVEMENT') {
+      if (this.onCoopAchievement) this.onCoopAchievement(payload);
     } else if (event === 'MATCH_SNAPSHOT') {
       this.rememberSnapshot(payload);
       this._resuming = false;
@@ -406,7 +409,7 @@ class MultiplayerManager {
       if (gen !== self._subGen) return;
       self._ingestPresence();
     });
-    ['MOVE_TARGET', 'STATION_ACTION_REQ', 'STATION_STATE_SYNC', 'START_MATCH', 'MATCH_ENDED', 'REMATCH_REQUEST', 'QUICK_PING', 'PING', 'REQUEST_SNAPSHOT', 'MATCH_SNAPSHOT', 'RECLAIM_SEAT', 'SEAT_AI_TAKEOVER', 'SEAT_RECLAIMED', 'PLAYER_TO_LOBBY', 'ROOM_PROBE', 'ROOM_HERE']
+    ['MOVE_TARGET', 'STATION_ACTION_REQ', 'STATION_STATE_SYNC', 'START_MATCH', 'MATCH_ENDED', 'REMATCH_REQUEST', 'QUICK_PING', 'COOP_ACHIEVEMENT', 'PING', 'REQUEST_SNAPSHOT', 'MATCH_SNAPSHOT', 'RECLAIM_SEAT', 'SEAT_AI_TAKEOVER', 'SEAT_RECLAIMED', 'PLAYER_TO_LOBBY', 'ROOM_PROBE', 'ROOM_HERE']
       .forEach(function (event) {
         channel.on('broadcast', { event: event }, function (msg) {
           if (gen !== self._subGen) return;
@@ -913,6 +916,15 @@ class MultiplayerManager {
       nickname: this.nickname,
       kind: kind,
       label: label
+    });
+  }
+
+  broadcastCoopAchievement(achId) {
+    if (!this.connected || !this.channel || !achId) return;
+    this._send('COOP_ACHIEVEMENT', {
+      playerId: this.playerId,
+      nickname: this.nickname,
+      achId: achId
     });
   }
 

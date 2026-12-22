@@ -207,6 +207,38 @@ class ConsoleSoundEngine {
     this._tone('triangle', 520, 260, 0.04, 0.08, 0);
     this._tone('sine', 920, 640, 0.035, 0.05, 0.02);
   }
+
+  faultSpark() {
+    // 廚具故障電火花警示音
+    this._tone('sawtooth', 980, 320, 0.12, 0.1, 0);
+    this._tone('square', 680, 220, 0.14, 0.08, 0.09);
+  }
+
+  repairDone() {
+    // 搶修完成清脆叮聲
+    this._tone('triangle', 523.25, 783.99, 0.12, 0.13, 0);
+    this._tone('sine', 1046.5, 1318.5, 0.18, 0.13, 0.08);
+  }
+
+  powerDown() {
+    // 停電斷電低沉下降音
+    this._tone('sawtooth', 420, 95, 0.42, 0.12, 0);
+    this._tone('sine', 240, 65, 0.48, 0.1, 0.05);
+  }
+
+  powerUp() {
+    // 電力恢復上升音
+    this._tone('triangle', 220, 660, 0.25, 0.11, 0);
+    this._tone('sine', 660, 1046.5, 0.22, 0.1, 0.12);
+  }
+
+  achievementUnlock() {
+    // 成就解鎖金色號角
+    [659.25, 783.99, 1046.5, 1318.51, 1567.98].forEach((f, i) => {
+      this._tone('triangle', f, f, 0.24, 0.13, i * 0.06);
+      this._tone('sine', f * 1.5, f * 1.5, 0.16, 0.05, i * 0.06);
+    });
+  }
 }
 
 window.SFX = new ConsoleSoundEngine();

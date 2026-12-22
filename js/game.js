@@ -324,11 +324,30 @@ class KitchenScene extends Phaser.Scene {
     this.rushHourTriggered = false;
     this.scores = { red: 0, blue: 0 };
     this.completedByTeam = { red: 0, blue: 0 };
-    this.timeLeft = customDurationSec || this.levelData.duration;
+    this.isEndless = playMode === 'endless';
+    this.endlessWave = 1;
+    this.endlessHearts = window.GAME_CONSTANTS.ENDLESS_MAX_HEARTS;
+    this.timeLeft = this.isEndless ? window.GAME_CONSTANTS.ENDLESS_START_SEC : (customDurationSec || this.levelData.duration);
     this.orders = [];
     this.orderSeq = 1;
     this.dirtyReturnTimers = [];
-    this.hazardSpawnTimer = 20;
+    const shieldMult = this.shopMods?.hasHazardShield ? 1.35 : 1.0;
+    this.hazardSpawnTimer = Math.round(20 * shieldMult);
+    this.specialEventTimer = Math.round((this.isEndless ? 24 : 34) * shieldMult);
+    this.blackoutTimer = 0;
+    this.repairsDone = 0;
+    this.blackoutServed = 0;
+
+    // 停電事件輕量遮罩層（100% Android 60FPS 友善：純矩形 + 角色頭燈加法光暈！）
+    this.blackoutOverlay = this.add.rectangle(worldW / 2, worldH / 2, worldW + 20, worldH + 20, 0x050816, 0.62)
+      .setDepth(57).setVisible(false);
+    this.blackoutSpotlights = this.chefs.map((c) => {
+      const spSize = this.shopMods?.hasBackupGen ? 340 : 230;
+      return this.add.image(c.x, c.y, 'glow_warm')
+        .setDisplaySize(spSize, spSize)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(0.88).setDepth(58).setVisible(false);
+    });
 
     const resumeSnap = (startImmediately && window.NET && window.NET.consumePendingSnapshot)
       ? window.NET.consumePendingSnapshot()
@@ -343,6 +362,8 @@ class KitchenScene extends Phaser.Scene {
       if (resumeSnap) {
         this.applyMatchSnapshot(resumeSnap);
         this.showBannerToast('已回到原來的座位，對局繼續。', 'ok');
+      } else if (this.isEndless) {
+        this.showBannerToast(`♾️ 無盡高峰模式【${this.levelData.name}】開始！出菜加時、波次升溫，撐住 5 顆愛心衝高分！`, 'ok');
       } else if (this.isDailyChallenge && this.dailyModifier) {
         this.showBannerToast(`📅 今日挑戰賽【${this.dailyModifier.title}】開始！達標即領 +200 🪙！`, 'ok');
       } else if (this.levelData.hazards.length > 0) {
@@ -394,6 +415,9 @@ class KitchenScene extends Phaser.Scene {
       dirtyCount: 0,
       choppingBy: null,
       washingBy: null,
+      broken: false,
+      repairProgress: 0,
+      repairingBy: null,
       itemSprites: [],
       badgeText: null,
       barBg: null,
@@ -498,6 +522,16 @@ class KitchenScene extends Phaser.Scene {
       const heldContainer = this.add.container(px, py - 44).setDepth(32);
       const actionRing = this.add.graphics().setDepth(48);
 
+      // 商店外觀特效（僅套用於本地玩家角色，支援皇冠／光環／星塵拖尾！）
+      const cos = isLocal ? (this.shopMods?.cosmetics || {}) : {};
+      let crownSprite = null;
+      if (cos.hat === 'crown_gold') {
+        crownSprite = this.add.text(px, py - 54, '👑', { fontSize: '20px' }).setOrigin(0.5).setDepth(34);
+      }
+      if (cos.aura === 'aura_flame') ring.setFillStyle(0xf97316, 0.35).setStrokeStyle(4, 0xfacc15, 0.98);
+      else if (cos.aura === 'aura_frost') ring.setFillStyle(0x38bdf8, 0.35).setStrokeStyle(4, 0xe0f2fe, 0.98);
+      else if (cos.aura === 'aura_rainbow') ring.setFillStyle(0xec4899, 0.32).setStrokeStyle(4, 0x38bdf8, 0.98);
+
       const chef = {
         id, nickname, team, charId, charData, isLocal, isAI,
         x: px, y: py, gx, gy,
@@ -510,7 +544,10 @@ class KitchenScene extends Phaser.Scene {
         held: null,
         baseSpeed: 315 * (charData.mods.speed || 1),
         chopSfxAccum: 0,
+        trailAccum: 0,
         aiThinkAccum: Math.random() * 0.5,
+        cosmetics: cos,
+        crownSprite,
         shadow, ring, sprite, nameTag, heldContainer, actionRing
       };
       this.chefs.push(chef);
@@ -923,6 +960,7 @@ class KitchenScene extends Phaser.Scene {
       const bonus = Math.round(25 * (chef.charData?.mods?.ratBonus || 1) * dailyMult);
       this.awardBonusPoints(chef.team, bonus);
       this.hazardsCleared++;
+      window.AchievementManager?.recordStat('hazardsCleared', 1);
       window.SFX.pickup();
       this.spawnSparkles(haz.x, haz.y, 0xfde047, 12);
       this.showFloatingToast(haz.x, haz.y, `🐭 趕走老鼠！+${bonus}分`, '#86efac');
@@ -943,11 +981,37 @@ class KitchenScene extends Phaser.Scene {
   }
 
   updateHazards(dt) {
-    if (this.levelData.hazards.length > 0 && window.NET.isHost) {
+    const shieldMult = this.shopMods?.hasHazardShield ? 1.35 : 1.0;
+    if ((this.levelData.hazards.length > 0 || this.isEndless) && window.NET.isHost) {
       this.hazardSpawnTimer -= dt;
       if (this.hazardSpawnTimer <= 0) {
-        this.hazardSpawnTimer = Phaser.Math.FloatBetween(26, 34);
-        this.spawnRandomHazard();
+        const baseMin = this.isEndless ? Math.max(16, 26 - this.endlessWave * 1.5) : 26;
+        this.hazardSpawnTimer = Phaser.Math.FloatBetween(baseMin, baseMin + 8) * shieldMult;
+        if (this.levelData.hazards.length > 0) this.spawnRandomHazard();
+      }
+    }
+
+    // 關卡隨機「限時廚具故障 / 停電事件」排程（第 2–7 關與無盡高峰模式）
+    if ((this.levelData.index >= 2 || this.isEndless) && window.NET.isHost) {
+      if (this.blackoutTimer > 0) {
+        this.blackoutTimer = Math.max(0, this.blackoutTimer - dt);
+        if (this.blackoutTimer <= 0) {
+          this.setBlackoutVisual(false);
+          window.SFX.powerUp();
+          this.showBannerToast('💡 電力恢復正常！廚房重現光明！', 'ok');
+        }
+      }
+      this.specialEventTimer -= dt;
+      if (this.specialEventTimer <= 0) {
+        const nextInterval = (this.isEndless ? Math.max(24, 38 - this.endlessWave * 2) : 42) * shieldMult;
+        this.specialEventTimer = Phaser.Math.FloatBetween(nextInterval, nextInterval + 10);
+        const allowBlackout = (this.levelData.index >= 3 || this.isEndless) && this.blackoutTimer <= 0;
+        const hasBroken = this.stations.some((s) => s.broken);
+        if (allowBlackout && (hasBroken || Math.random() < 0.42)) {
+          this.triggerBlackoutEvent();
+        } else if (!hasBroken) {
+          this.triggerApplianceFaultEvent();
+        }
       }
     }
 
@@ -1021,6 +1085,49 @@ class KitchenScene extends Phaser.Scene {
     }
   }
 
+  triggerApplianceFaultEvent() {
+    const candidates = this.stations.filter((s) =>
+      ['stove', 'fryer', 'oven', 'rice_cooker', 'wok', 'steamer', 'slicer'].includes(s.type)
+      && !s.broken && s.state !== 'BURNT'
+    );
+    if (!candidates.length) return;
+    const st = candidates[Math.floor(Math.random() * candidates.length)];
+    st.broken = true;
+    st.repairProgress = 0;
+    st.repairingBy = null;
+    window.SFX.faultSpark();
+    this.vibrateMobile([20, 25, 20]);
+    this.spawnSmoke(st.x, st.y, 0xfacc15, 5);
+    this.refreshStationVisual(st);
+    const eqNames = { stove: '平底鍋', fryer: '炸爐', oven: '柴火焗爐', rice_cooker: '電飯煲', wok: '大火鑊', steamer: '竹蒸籠', slicer: '自動切片機' };
+    this.showFloatingToast(st.x, st.y, '⚡ 故障停機!', '#f97316');
+    this.showBannerToast(`🔧 突發故障！【${eqNames[st.type] || '廚具'}】冒火花停機了！點擊搶修 1.5s (+30分)`, 'warn');
+  }
+
+  triggerBlackoutEvent() {
+    const dur = this.shopMods?.hasBackupGen ? 5.4 : 9.0;
+    this.blackoutTimer = dur;
+    this.setBlackoutVisual(true);
+    window.SFX.powerDown();
+    this.vibrateMobile([30, 40, 30]);
+    const extraTxt = this.shopMods?.hasBackupGen ? '🔋備用發電機啟動！頭燈加大且烹調+15%！' : '主廚頭燈已開啟，停電出菜享 1.25× 分數！';
+    this.showBannerToast(`💡 廚房突然停電（${Math.round(dur)}秒）！${extraTxt}`, 'warn');
+  }
+
+  setBlackoutVisual(active) {
+    if (!this.blackoutOverlay) return;
+    const alpha = this.shopMods?.hasBackupGen ? 0.36 : 0.62;
+    this.blackoutOverlay.setAlpha(alpha).setVisible(!!active);
+    if (Array.isArray(this.blackoutSpotlights)) {
+      this.blackoutSpotlights.forEach((sp, i) => {
+        if (!sp) return;
+        const c = this.chefs[i];
+        if (c) sp.setPosition(c.x, c.y);
+        sp.setVisible(!!active);
+      });
+    }
+  }
+
   awardBonusPoints(team, pts) {
     this.score += pts;
     this.scores[team] = (this.scores[team] || 0) + pts;
@@ -1052,6 +1159,20 @@ class KitchenScene extends Phaser.Scene {
     };
 
     // 1. 食材箱
+    // 0. 優先處理「故障停機」的廚具（空手或手持物品皆可直接點擊 1.5s 搶修！）
+    if (st.broken) {
+      if (st.repairingBy && st.repairingBy !== chef.id) {
+        notifyErr('隊友正在搶修這台設備中！');
+        return false;
+      }
+      chef.activeAction = { type: 'repair', stationIdx: st.idx };
+      st.repairingBy = chef.id;
+      chef.chopSfxAccum = 0.25;
+      window.SFX.faultSpark();
+      if (isLocal) this.showFloatingToast(st.x, st.y, '🔧 搶修中...', '#fde047');
+      return true;
+    }
+
     if (st.type === 'crate') {
       if (!held) {
         chef.held = { kind: 'item', id: st.crateItem };
@@ -1150,7 +1271,7 @@ class KitchenScene extends Phaser.Scene {
             st.item = RL.cloneItem(held);
             st.cookTarget = meta.chopTo;
             st.cookDuration = window.GAME_CONSTANTS.SLICER_DURATION;
-            st.cookSpeedMult = (chef.charData?.mods?.slicer || chef.charData?.mods?.chop || 1.0) * (this.shopMods?.chopMult || 1.0);
+            st.cookSpeedMult = (chef.charData?.mods?.slicer || chef.charData?.mods?.chop || 1.0) * (this.shopMods?.chopMult || 1.0) * (this.shopMods?.slicerMult || 1.0);
             st.progress = 0;
             st.state = 'SLICING';
             chef.held = null;
@@ -1473,11 +1594,14 @@ class KitchenScene extends Phaser.Scene {
       const shopTipMult = this.shopMods?.coinTipMult || 1.0;
       const vipMult = targetOrder.isVip ? 2.0 : 1.0;
       const feverMult = this.feverTimer > 0 ? 1.5 : 1.0;
-      const rushMult = this.timeLeft <= 30 ? 1.25 : 1.0;
+      const rushMult = (!this.isEndless && this.timeLeft <= 30) ? 1.25 : 1.0;
+      const waveMult = this.isEndless ? (1 + (this.endlessWave - 1) * 0.15) : 1.0;
+      const blackoutMult = this.blackoutTimer > 0 ? (1.25 + (this.shopMods?.blackoutBonusAdd || 0)) : 1.0;
       const comboMult = 1 + (this.combo - 1) * 0.2;
 
-      const earnedPts = Math.round(matchedRecipe.points * comboMult * fastTipMult * charTipMult * shopTipMult * vipMult * feverMult * rushMult);
-      const earnedCoins = Math.round((matchedRecipe.coins + (happyRatio >= 0.6 ? 10 : 0) + (this.combo - 1) * 5) * shopTipMult * charCoinMult * vipMult);
+      const earnedPts = Math.round(matchedRecipe.points * comboMult * fastTipMult * charTipMult * shopTipMult * vipMult * feverMult * rushMult * waveMult * blackoutMult);
+      const midasFlat = this.shopMods?.hasMidasTouch ? 8 : 0;
+      const earnedCoins = Math.round((matchedRecipe.coins + (happyRatio >= 0.6 ? 10 : 0) + (this.combo - 1) * 5) * shopTipMult * charCoinMult * vipMult) + midasFlat;
 
       this.score += earnedPts;
       this.coins += earnedCoins;
@@ -1492,18 +1616,50 @@ class KitchenScene extends Phaser.Scene {
       this.scores[team] = (this.scores[team] || 0) + earnedPts;
       this.completedByTeam[team] = (this.completedByTeam[team] || 0) + 1;
 
+      // 無盡高峰模式：出菜加時 ＋ 每 5 單升溫至下一波！
+      let endlessAddTxt = '';
+      if (this.isEndless) {
+        const addSec = Math.max(6, (targetOrder.isVip ? 16 : 11) - Math.floor((this.endlessWave - 1) * 0.7));
+        this.timeLeft = Math.min(99, this.timeLeft + addSec);
+        endlessAddTxt = ` ⏱+${addSec}s`;
+        const nextWave = 1 + Math.floor(this.completedOrders / 5);
+        if (nextWave > this.endlessWave) {
+          this.endlessWave = nextWave;
+          window.SFX.feverStart();
+          window.AchievementManager?.recordStat('maxEndlessWave', this.endlessWave, true);
+          this.showBannerToast(`🌪️ 無盡高峰升級【第 ${this.endlessWave} 波】！所有積分倍率提升至 ${(1 + (this.endlessWave - 1) * 0.15).toFixed(2)}×！`, 'ok');
+        }
+      }
+
+      // 成就追蹤（連擊、停電出菜、雙人共用成就即時同步！）
+      window.AchievementManager?.recordStat('maxStreak', this.maxStreak, true);
+      if (this.blackoutTimer > 0) {
+        this.blackoutServed++;
+        window.AchievementManager?.recordStat('blackoutServed', 1);
+      }
+      if (this.playMode === 'coop') {
+        if (this.completedOrders >= 5 && window.AchievementManager?.unlock('coop_first5')) {
+          window.NET.broadcastCoopAchievement?.('coop_first5');
+        }
+        if (this.score >= 800 && window.AchievementManager?.unlock('coop_800')) {
+          window.NET.broadcastCoopAchievement?.('coop_800');
+        }
+      }
+
       chef.held = null;
       window.SFX.serveSuccess(this.combo + (targetOrder.isVip ? 2 : 0));
       this.spawnServeCelebration(st.x, st.y);
       const tipTag = happyRatio >= 0.6 ? ' 極速小費!' : '';
       const vipTag = targetOrder.isVip ? '👑 VIP雙倍! ' : '';
-      this.showFloatingToast(st.x, st.y, `${vipTag}客人#${targetOrder.uid} +${earnedPts}分${tipTag}`, targetOrder.isVip ? '#f59e0b' : '#fde047');
+      const darkTag = this.blackoutTimer > 0 ? ' 🔦暗夜加成!' : '';
+      this.showFloatingToast(st.x, st.y, `${vipTag}客人#${targetOrder.uid} +${earnedPts}分${endlessAddTxt}`, targetOrder.isVip ? '#f59e0b' : '#fde047');
       if (isLocal) {
-        this.showBannerToast(`🎉 ${vipTag}客人 #${targetOrder.uid} 收到「${matchedRecipe.name}」大為讚賞！+${earnedPts}分 🪙+${earnedCoins}${tipTag}`, 'ok');
+        this.showBannerToast(`🎉 ${vipTag}客人 #${targetOrder.uid} 收到「${matchedRecipe.name}」！+${earnedPts}分 🪙+${earnedCoins}${tipTag}${darkTag}${endlessAddTxt}`, 'ok');
       }
 
-      // 5 秒後髒碟回流
-      this.dirtyReturnTimers.push({ delay: window.GAME_CONSTANTS.DIRTY_RETURN_DELAY, team });
+      // 髒碟回流（磁吸回碟裝備延後 +3 秒）
+      const retDelay = window.GAME_CONSTANTS.DIRTY_RETURN_DELAY + (this.shopMods?.hasMagnetPlates ? 3.0 : 0);
+      this.dirtyReturnTimers.push({ delay: retDelay, team });
       this.spawnOrder();
       return true;
     }
@@ -1589,12 +1745,14 @@ class KitchenScene extends Phaser.Scene {
     const recipes = this.levelData.recipes;
     const pick = recipes[Math.floor(Math.random() * recipes.length)];
     const hasVip = this.orders.some((o) => o.isVip);
-    const vipChance = this.dailyModifier?.vipChance ?? 0.28;
+    const vipChance = (this.dailyModifier?.vipChance ?? 0.28) + (this.shopMods?.hasMidasTouch ? 0.15 : 0);
     const isVip = !hasVip && (forceVip || (this.orderSeq >= 3 && Math.random() < vipChance));
 
     const avatars = ['🧑', '👩', '👴', '👧', '🧔', '👱‍♀️', '🎩', '🦊'];
     const uid = this.orderSeq++;
-    const limit = isVip ? Math.max(75, pick.timeLimit - 12) : pick.timeLimit;
+    const waveTrim = this.isEndless ? Math.min(24, (this.endlessWave - 1) * 4) : 0;
+    const baseLimit = isVip ? Math.max(70, pick.timeLimit - 12 - waveTrim) : Math.max(60, pick.timeLimit - waveTrim);
+    const limit = Math.round(baseLimit * (this.shopMods?.orderTimeMult || 1.0));
 
     this.orders.push({
       uid,
@@ -1778,11 +1936,12 @@ class KitchenScene extends Phaser.Scene {
       if (dir === bDir) spd *= 1.45;
       else if (dir === -bDir && !chef.charData?.mods?.beltImmune) spd *= 0.80;
     }
-    // 3. 踩到積水會減速（小孩／機甲廚神免疫！）
+    // 3. 踩到積水會減速（小孩／機甲廚神免疫！危機防護罩減速減半！）
     if (!chef.charData?.mods?.waterImmune) {
       const inWater = this.hazards.some((h) => !h.telegraphing && h.kind === 'water' && h.gx === gx && h.gy === gy);
-      if (inWater) spd *= 0.55;
+      if (inWater) spd *= this.shopMods?.hasHazardShield ? 0.78 : 0.55;
     }
+    if (this.blackoutTimer > 0 && this.shopMods?.hasBackupGen) spd *= 1.15;
     if (this.feverTimer > 0) spd *= 1.1;
     return spd;
   }
@@ -1904,8 +2063,42 @@ class KitchenScene extends Phaser.Scene {
               rack.plateCount++;
               this.refreshStationVisual(rack);
               this.spawnSparkles(rack.x, rack.y, 0x38bdf8, 10);
-              this.showFloatingToast(rack.x, rack.y, '✨ +1 乾淨碟', '#7dd3fc');
+              const magBonus = this.shopMods?.hasMagnetPlates ? 15 : 0;
+              if (magBonus > 0) this.awardBonusPoints(chef.team, magBonus);
+              this.showFloatingToast(rack.x, rack.y, magBonus > 0 ? `✨ +1 乾淨碟 (+${magBonus}分)` : '✨ +1 乾淨碟', '#7dd3fc');
             }
+            this.refreshStationVisual(st);
+          }
+        }
+      } else if (chef.activeAction.type === 'repair') {
+        const st = this.stations[chef.activeAction.stationIdx];
+        if (!st || !st.broken) {
+          chef.activeAction = null;
+        } else {
+          const repMult = (this.shopMods?.repairMult || 1.0);
+          st.repairProgress += dt * repMult;
+          chef.chopSfxAccum += dt;
+          chef.walkPhase += dt * 14;
+          const pct = Math.min(1, st.repairProgress / window.GAME_CONSTANTS.REPAIR_DURATION);
+          this.drawCircularProgress(chef.actionRing, chef.x, chef.y - 68, 17, pct, 0xf97316);
+          this.updateStationProgressOnly(st);
+          if (chef.chopSfxAccum >= 0.32) {
+            chef.chopSfxAccum = 0;
+            window.SFX.slicerTick();
+            this.spawnSparkles(st.x, st.y - 8, 0xfacc15, 3);
+          }
+          if (st.repairProgress >= window.GAME_CONSTANTS.REPAIR_DURATION) {
+            st.broken = false;
+            st.repairProgress = 0;
+            st.repairingBy = null;
+            chef.activeAction = null;
+            this.repairsDone++;
+            this.awardBonusPoints(chef.team, 30);
+            window.SFX.repairDone();
+            if (chef.isLocal) this.vibrateMobile(20);
+            window.AchievementManager?.recordStat('repairsDone', 1);
+            this.spawnSparkles(st.x, st.y, 0xfde047, 12);
+            this.showFloatingToast(st.x, st.y, '🔧 搶修完成! +30分', '#86efac');
             this.refreshStationVisual(st);
           }
         }
@@ -1923,6 +2116,7 @@ class KitchenScene extends Phaser.Scene {
             const bonus = Math.round(20 * (this.dailyModifier?.hazardRewardMult || 1.0));
             this.awardBonusPoints(chef.team, bonus);
             this.hazardsCleared++;
+            window.AchievementManager?.recordStat('hazardsCleared', 1);
             window.SFX.washDone();
             this.spawnSparkles(haz.x, haz.y, 0x7dd3fc, 12);
             this.showFloatingToast(haz.x, haz.y, `🌊 積水已清理! +${bonus}分`, '#7dd3fc');
@@ -1948,14 +2142,46 @@ class KitchenScene extends Phaser.Scene {
 
     chef.nameTag.setPosition(chef.x, chef.y + 46);
     chef.heldContainer.setPosition(chef.x, chef.y - 46 + bobY * 0.6);
+    if (chef.crownSprite) {
+      chef.crownSprite.setPosition(chef.x, chef.y - 54 + bobY * 0.9);
+    }
+    if (chef.cosmetics?.aura === 'aura_rainbow') {
+      const palette = [0xf43f5e, 0xf59e0b, 0x22c55e, 0x38bdf8, 0xa855f7];
+      const col = palette[Math.floor(performance.now() / 220) % palette.length];
+      chef.ring.setStrokeStyle(4, col, 0.95);
+    }
+    if (isMoving && chef.cosmetics?.trail === 'trail_stardust') {
+      chef.trailAccum = (chef.trailAccum || 0) + 1;
+      if (chef.trailAccum >= (this.isAndroid ? 14 : 7)) {
+        chef.trailAccum = 0;
+        const stDot = this.add.image(chef.x, chef.y + 24, 'p_star').setDisplaySize(13, 13).setTint(0xfde047).setDepth(22);
+        this.tweens.add({ targets: stDot, alpha: 0, scale: 0.3, y: chef.y + 14, duration: 360, onComplete: () => stDot.destroy() });
+      }
+    }
+    if (this.blackoutTimer > 0 && Array.isArray(this.blackoutSpotlights)) {
+      const idx = this.chefs.indexOf(chef);
+      if (idx >= 0 && this.blackoutSpotlights[idx]) {
+        this.blackoutSpotlights[idx].setPosition(chef.x, chef.y);
+      }
+    }
   }
 
   updateStationsSimulation(dt) {
+    const genCookBoost = (this.blackoutTimer > 0 && this.shopMods?.hasBackupGen) ? 1.15 : 1.0;
     for (const st of this.stations) {
+      // 故障中的設備暫停烹調／切片（也不會燒焦），並間歇冒出火花提示搶修
+      if (st.broken) {
+        st.particleAccum += dt;
+        if (st.particleAccum >= 0.85) {
+          st.particleAccum = 0;
+          this.spawnSmoke(st.x, st.y - 6, 0xfacc15, 2);
+        }
+        continue;
+      }
       // ⚡ 自動切片機自動運轉（絕不燒焦！）
       if (st.type === 'slicer' && st.state === 'SLICING') {
         const feverBoost = this.feverTimer > 0 ? 1.15 : 1.0;
-        st.progress += dt * (st.cookSpeedMult || 1.0) * feverBoost;
+        st.progress += dt * (st.cookSpeedMult || 1.0) * feverBoost * genCookBoost;
         st.particleAccum += dt;
         if (st.particleAccum >= 0.32) {
           st.particleAccum = 0;
@@ -1967,6 +2193,7 @@ class KitchenScene extends Phaser.Scene {
           st.state = 'CHOPPED_READY';
           st.progress = st.cookDuration;
           window.SFX.chopDone();
+          window.AchievementManager?.recordStat('slicerDone', 1);
           this.spawnSparkles(st.x, st.y, 0x38bdf8, 12);
           this.popSprite(st.sprite);
           this.refreshStationVisual(st);
@@ -1979,7 +2206,7 @@ class KitchenScene extends Phaser.Scene {
 
       if (st.state === 'COOKING') {
         const feverBoost = this.feverTimer > 0 ? 1.15 : 1.0;
-        st.progress += dt * (st.cookSpeedMult || 1.0) * feverBoost;
+        st.progress += dt * (st.cookSpeedMult || 1.0) * feverBoost * genCookBoost;
         st.particleAccum += dt;
         if (st.particleAccum >= (this.isAndroid ? 0.48 : 0.28)) {
           st.particleAccum = 0;
@@ -2042,23 +2269,26 @@ class KitchenScene extends Phaser.Scene {
     }
 
     this.timeLeft = Math.max(0, this.timeLeft - dt);
-    if (this.timeLeft <= 30 && !this.rushHourTriggered) {
+    if (!this.isEndless && this.timeLeft <= 30 && !this.rushHourTriggered) {
       this.rushHourTriggered = true;
       window.SFX.feverStart();
       this.showBannerToast('⏰ 最後 30 秒黃金衝刺時段！所有上菜分數額外 +25%！', 'ok');
     }
 
-    if (this.timeLeft <= 0) {
+    if (this.timeLeft <= 0 || (this.isEndless && this.endlessHearts <= 0)) {
       const resultPayload = {
         levelId: this.levelData.id,
         playMode: this.playMode,
         isDaily: this.isDailyChallenge,
+        isEndless: this.isEndless,
+        endlessWave: this.endlessWave,
         score: this.score,
         coins: this.coins,
         completedOrders: this.completedOrders,
         maxStreak: this.maxStreak,
         burntCount: this.burntCount,
         hazardsCleared: this.hazardsCleared,
+        repairsDone: this.repairsDone,
         vipServed: this.vipServed,
         scores: { ...this.scores },
         completedByTeam: { ...this.completedByTeam }
@@ -2095,7 +2325,13 @@ class KitchenScene extends Phaser.Scene {
         this.streak = 0;
         this.combo = 1;
         window.SFX.serveWrong();
-        this.showBannerToast(`😢 客人 #${gone.uid} 等太久離開了，已迎接下一位客人！`, 'warn');
+        if (this.isEndless) {
+          this.endlessHearts = Math.max(0, this.endlessHearts - 1);
+          this.vibrateMobile([35, 25, 35]);
+          this.showBannerToast(`💔 客人 #${gone.uid} 等太久離場！剩餘生命 ❤️×${this.endlessHearts}`, 'err');
+        } else {
+          this.showBannerToast(`😢 客人 #${gone.uid} 等太久離開了，已迎接下一位客人！`, 'warn');
+        }
         this.spawnOrder();
       }
     }
@@ -2123,6 +2359,22 @@ class KitchenScene extends Phaser.Scene {
     this.syncHudUI();
     window.SFX.roundOver();
     this.saveLevelRecord();
+    this.setBlackoutVisual(false);
+
+    // 結算時檢查 2v2 勝場、無盡波次與 12 星總數成就
+    if (this.playMode === '2v2') {
+      const myTeam = this.localChef ? this.localChef.team : 'red';
+      const oppTeam = myTeam === 'red' ? 'blue' : 'red';
+      if ((this.scores[myTeam] || 0) > (this.scores[oppTeam] || 0)) {
+        if (window.AchievementManager?.unlock('versus_win')) {
+          window.NET.broadcastCoopAchievement?.('versus_win');
+        }
+      }
+    }
+    if (this.isEndless) {
+      window.AchievementManager?.recordStat('maxEndlessWave', this.endlessWave, true);
+    }
+    window.AchievementManager?.evaluateStats();
 
     window.LeaderboardManager.recordEntry({
       nickname: window.NET.nickname || '主廚',
@@ -2130,6 +2382,7 @@ class KitchenScene extends Phaser.Scene {
       levelId: this.levelData.id,
       playMode: this.playMode,
       isDaily: this.isDailyChallenge,
+      wave: this.isEndless ? this.endlessWave : 0,
       score: this.score,
       maxStreak: this.maxStreak,
       vipServed: this.vipServed,
@@ -2149,6 +2402,8 @@ class KitchenScene extends Phaser.Scene {
         level: this.levelData,
         playMode: this.playMode,
         isDaily: this.isDailyChallenge,
+        isEndless: this.isEndless,
+        endlessWave: this.endlessWave,
         dailyBonusGranted,
         score: this.score,
         coins: this.coins,
@@ -2157,6 +2412,7 @@ class KitchenScene extends Phaser.Scene {
         maxStreak: this.maxStreak,
         burntCount: this.burntCount,
         hazardsCleared: this.hazardsCleared,
+        repairsDone: this.repairsDone,
         vipServed: this.vipServed,
         scores: this.scores,
         completedByTeam: this.completedByTeam
@@ -2239,6 +2495,10 @@ class KitchenScene extends Phaser.Scene {
     const isClaimedByTeammate = (st) => otherTeammates.some((o) => o.pendingStation?.idx === st.idx || o.activeAction?.stationIdx === st.idx);
     const serveSt = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'serve'));
     const trashSt = this._aiFindNearest(ai, myStations.filter((s) => s.type === 'trash'));
+
+    // 最高優先：主動搶修我方區域故障停機的廚具！
+    const brokenSt = this._aiFindNearest(ai, myStations.filter((s) => s.broken && !isClaimedByTeammate(s)));
+    if (brokenSt) { this.commandChefToStation(ai, brokenSt); return; }
     const emptyCounters = myStations.filter((s) => s.type === 'counter' && !s.item && !isClaimedByTeammate(s));
 
     // ===== A. 手上有東西時的真實逐步處理邏輯 =====
@@ -2524,6 +2784,12 @@ class KitchenScene extends Phaser.Scene {
   // ⚡ Android 60FPS 關鍵優化：進行中僅更新進度條寬度與顏色，零精靈重建、零 WebGL 文字貼圖重傳！
   updateStationProgressOnly(st) {
     if (!st || !st.barBg || !st.barFill) return;
+    if (st.broken) {
+      const pct = Math.min(1, (st.repairProgress || 0) / window.GAME_CONSTANTS.REPAIR_DURATION);
+      st.barBg.setVisible(true);
+      st.barFill.setVisible(true).setFillStyle(0xf97316).setSize(68 * pct, 8);
+      return;
+    }
     if (st.state === 'RAW_PLACED' && st.progress > 0) {
       const pct = Math.min(1, st.progress / window.GAME_CONSTANTS.CHOP_DURATION);
       st.barBg.setVisible(true);
@@ -2591,6 +2857,16 @@ class KitchenScene extends Phaser.Scene {
     st.barBg.setVisible(false);
     st.barFill.setVisible(false);
     st.stateIcon.setVisible(false);
+
+    if (st.broken) {
+      const pct = Math.min(1, (st.repairProgress || 0) / window.GAME_CONSTANTS.REPAIR_DURATION);
+      st.stateIcon.setText('⚡🔧 故障!').setColor('#fb923c').setVisible(true);
+      if (pct > 0) {
+        st.barBg.setVisible(true);
+        st.barFill.setVisible(true).setFillStyle(0xf97316).setSize(68 * pct, 8);
+      }
+      return;
+    }
 
     if (st.state === 'RAW_PLACED' && st.progress > 0) {
       const pct = Math.min(1, st.progress / window.GAME_CONSTANTS.CHOP_DURATION);
@@ -2673,7 +2949,8 @@ class KitchenScene extends Phaser.Scene {
     const st = this.selectedStation;
     const eqNames = { stove: '平底鍋', fryer: '炸爐', oven: '柴火焗爐', rice_cooker: '電飯煲', wok: '大火鑊', steamer: '竹蒸籠' };
     let label = '';
-    if (st.type === 'crate') label = `食材箱：${window.ITEMS_META[st.crateItem]?.name || ''}`;
+    if (st.broken) label = `⚡ 設備故障停機！點擊搶修 ${(st.repairProgress || 0).toFixed(1)}s / ${window.GAME_CONSTANTS.REPAIR_DURATION}s`;
+    else if (st.type === 'crate') label = `食材箱：${window.ITEMS_META[st.crateItem]?.name || ''}`;
     else if (st.type === 'chop') {
       label = st.state === 'EMPTY' ? `砧板（手切 ${window.GAME_CONSTANTS.CHOP_DURATION}s）`
         : st.state === 'RAW_PLACED' ? `切菜 ${st.progress.toFixed(1)}s / ${window.GAME_CONSTANTS.CHOP_DURATION}s` : '切好完成！點擊拿取';
@@ -2832,6 +3109,9 @@ class KitchenScene extends Phaser.Scene {
       coins: this.coins,
       combo: this.combo,
       feverTimer: this.feverTimer,
+      blackoutTimer: this.blackoutTimer,
+      endlessWave: this.endlessWave,
+      endlessHearts: this.endlessHearts,
       scores: this.scores,
       completedOrders: this.completedOrders,
       orderSeq: this.orderSeq,
@@ -2845,7 +3125,8 @@ class KitchenScene extends Phaser.Scene {
       stations: this.stations.map((s) => ({
         idx: s.idx, state: s.state, item: s.item, progress: s.progress,
         cookTarget: s.cookTarget, cookDuration: s.cookDuration,
-        overcookTimer: s.overcookTimer, plateCount: s.plateCount, dirtyCount: s.dirtyCount
+        overcookTimer: s.overcookTimer, plateCount: s.plateCount, dirtyCount: s.dirtyCount,
+        broken: !!s.broken, repairProgress: s.repairProgress || 0
       }))
     };
   }
@@ -2984,6 +3265,13 @@ class KitchenScene extends Phaser.Scene {
     this.coins = snap.coins ?? this.coins;
     this.combo = snap.combo ?? this.combo;
     this.feverTimer = snap.feverTimer ?? this.feverTimer;
+    if (snap.blackoutTimer !== undefined) {
+      const wasDark = this.blackoutTimer > 0;
+      this.blackoutTimer = snap.blackoutTimer;
+      if ((this.blackoutTimer > 0) !== wasDark) this.setBlackoutVisual(this.blackoutTimer > 0);
+    }
+    if (snap.endlessWave !== undefined) this.endlessWave = snap.endlessWave;
+    if (snap.endlessHearts !== undefined) this.endlessHearts = snap.endlessHearts;
     if (snap.scores) this.scores = snap.scores;
     if (snap.completedOrders !== undefined) this.completedOrders = snap.completedOrders;
     if (snap.orders) this.orders = snap.orders;
@@ -3028,6 +3316,10 @@ class KitchenScene extends Phaser.Scene {
         coins: this.coins,
         combo: this.combo,
         feverTimer: this.feverTimer,
+        blackoutTimer: this.blackoutTimer,
+        isEndless: this.isEndless,
+        endlessWave: this.endlessWave,
+        endlessHearts: this.endlessHearts,
         scores: this.scores,
         orders: this.orders,
         heldItem: this.localChef ? this.localChef.held : null
@@ -3047,6 +3339,8 @@ window.UIController = {
   _reconnectToast: false,
   _seatTakenNotified: false,
   activeLeaderboardTab: 'daily',
+  activeShopTab: 'upgrades',
+  activeAchCat: 'all',
   activeDailyConfig: null,
   game: null,
   scene: null,
@@ -3117,6 +3411,16 @@ window.UIController = {
     window.NET.onQuickPing = (payload) => {
       if (!payload || !this.scene || !this.scene.matchActive) return;
       this.scene.showQuickPingBubble(payload.playerId, payload.label);
+    };
+    window.NET.onCoopAchievement = (payload) => {
+      if (!payload || !payload.achId) return;
+      window.AchievementManager?.unlock(payload.achId, true);
+    };
+    window.AchievementManager.onUnlocked = (def, fromPartner) => {
+      window.SFX.achievementUnlock();
+      const tag = fromPartner ? '🤝 雙人共用成就解鎖！' : '🏅 成就徽章解鎖！';
+      this.showToastBanner(`${tag}【${def.icon} ${def.name}】獎勵 +${def.reward}🪙`, 'ok');
+      this.renderWalletAndDaily();
     };
     window.NET.onSnapshot = (snap) => {
       if (!snap) return;
@@ -3245,12 +3549,17 @@ window.UIController = {
   },
 
   updateSummaryBar() {
-    const modeNames = { solo: '單人遊戲', coop: '雙人合作', '2v2': '四人 2v2 對戰' };
+    const modeNames = { solo: '單人遊戲', coop: '雙人合作', '2v2': '四人 2v2 對戰', endless: '♾️ 無盡高峰模式' };
     const ch = window.RecipeLogic.getCharacterById(this.selectedCharId);
     const lv = window.RecipeLogic.getLevelById(this.selectedLevelId);
     const el = document.getElementById('lobby-selection-summary');
+    const durLabel = this.selectedMode === 'endless' ? '♾️ 無盡加時' : `⏱ ${this.selectedDurationMin} 分鐘`;
     if (el) {
-      el.innerHTML = `目前選擇：<strong>${modeNames[this.selectedMode]}</strong> ｜ <strong>${ch.name}</strong> ｜ <strong>${lv.icon} ${lv.name}</strong> ｜ <strong>⏱ ${this.selectedDurationMin} 分鐘</strong>`;
+      el.innerHTML = `目前選擇：<strong>${modeNames[this.selectedMode] || '單人遊戲'}</strong> ｜ <strong>${ch.name}</strong> ｜ <strong>${lv.icon} ${lv.name}</strong> ｜ <strong>${durLabel}</strong>`;
+    }
+    const durBar = document.querySelector('.duration-bar');
+    if (durBar) {
+      durBar.querySelectorAll('.dur-pill').forEach((p) => { p.disabled = this.selectedMode === 'endless'; });
     }
     const startBtn = document.getElementById('btn-start-game');
     if (startBtn) {
@@ -3260,7 +3569,7 @@ window.UIController = {
       } else if (window.NET.connected) {
         startBtn.textContent = '等待房主開始對局';
       } else {
-        startBtn.textContent = `▶ 開工！進入【${lv.name}】（${modeNames[this.selectedMode]}）`;
+        startBtn.textContent = `▶ 開工！進入【${lv.name}】（${modeNames[this.selectedMode] || '單人遊戲'}）`;
       }
     }
   },
@@ -3318,15 +3627,40 @@ window.UIController = {
       this.launchMatch(dc.levelId, 'solo', this.selectedCharId, dc, this.selectedDurationMin * 60);
     });
 
-    // 商店彈窗 (#9 廚具升級與金幣錢包)
+    // 商店彈窗（3 頁籤：廚具升級 / 外觀特效 / 特殊能力）
     document.getElementById('btn-open-shop')?.addEventListener('click', () => {
       window.SFX.tap();
-      this.renderShopModal();
+      this.renderShopModal(this.activeShopTab);
       document.getElementById('shop-modal')?.classList.remove('hidden');
     });
     document.getElementById('btn-close-shop')?.addEventListener('click', () => {
       document.getElementById('shop-modal')?.classList.add('hidden');
       this.renderWalletAndDaily();
+    });
+    document.querySelectorAll('.shop-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        window.SFX.tap();
+        this.activeShopTab = tab.dataset.shopTab || 'upgrades';
+        this.renderShopModal(this.activeShopTab);
+      });
+    });
+
+    // 成就徽章牆彈窗
+    document.getElementById('btn-open-ach')?.addEventListener('click', () => {
+      window.SFX.tap();
+      this.renderAchievementModal(this.activeAchCat);
+      document.getElementById('ach-modal')?.classList.remove('hidden');
+    });
+    document.getElementById('btn-close-ach')?.addEventListener('click', () => {
+      document.getElementById('ach-modal')?.classList.add('hidden');
+      this.renderWalletAndDaily();
+    });
+    document.querySelectorAll('.ach-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        window.SFX.tap();
+        this.activeAchCat = tab.dataset.achCat || 'all';
+        this.renderAchievementModal(this.activeAchCat);
+      });
     });
     document.getElementById('btn-daily-checkin')?.addEventListener('click', () => {
       const res = window.ShopManager.claimDailyCheckIn();
@@ -3488,6 +3822,7 @@ window.UIController = {
         if (this.scene && this.scene.matchActive) {
           this.scene.showQuickPingBubble(window.NET.playerId, label);
         }
+        window.AchievementManager?.recordStat('pingsSent', 1);
         if (window.NET.connected) {
           window.NET.sendQuickPing(kind, label);
         }
@@ -3503,6 +3838,7 @@ window.UIController = {
           const durationSec = this.selectedDurationMin * 60;
           window.NET.markMatchStarted(this.selectedLevelId, mode);
           window.NET.broadcastStartMatch({ levelId: this.selectedLevelId, playMode: mode, durationSec });
+          if (window.AchievementManager?.unlock('coop_rematch')) window.NET.broadcastCoopAchievement?.('coop_rematch');
           this.launchMatch(this.selectedLevelId, mode, this.selectedCharId, null, durationSec);
         } else {
           window.NET.sendRematchRequest({ action: 'replay', levelId: this.selectedLevelId });
@@ -3753,6 +4089,7 @@ window.UIController = {
       this.selectedMode = this.roomMode;
       if (res.levelId) this.selectedLevelId = res.levelId;
       this.setMpStatus(`🎉 已重返房間 #${res.roomCode}，正在從 AI 接回控制權…`);
+      if (window.AchievementManager?.unlock('coop_rematch')) window.NET.broadcastCoopAchievement?.('coop_rematch');
       this.launchMatch(this.selectedLevelId, this.roomMode, this.selectedCharId);
       window.NET.requestSnapshot();
       this.showToastBanner(`🎉 已回到房間 #${res.roomCode} 並從 AI 接回控制權，繼續遊戲！`, 'ok');
@@ -3883,6 +4220,9 @@ window.UIController = {
     if (wEl) wEl.textContent = `${coins} 金幣`;
     const swEl = document.getElementById('shop-wallet-coins');
     if (swEl) swEl.textContent = `🪙 目前金庫：${coins} 金幣`;
+    const achSum = window.AchievementManager?.getSummary?.();
+    const achCnt = document.getElementById('lobby-ach-count');
+    if (achCnt && achSum) achCnt.textContent = `(${achSum.unlocked}/${achSum.total})`;
 
     const dc = window.DailyChallengeManager.getTodayChallenge();
     const dcInfo = document.getElementById('daily-banner-info');
@@ -3894,7 +4234,11 @@ window.UIController = {
     }
   },
 
-  renderShopModal() {
+  renderShopModal(tab = this.activeShopTab || 'upgrades') {
+    this.activeShopTab = tab;
+    document.querySelectorAll('.shop-tab').forEach((t) => {
+      t.classList.toggle('active', t.dataset.shopTab === tab);
+    });
     const coins = window.ShopManager.getCoins();
     const swEl = document.getElementById('shop-wallet-coins');
     if (swEl) swEl.textContent = `🪙 目前金庫：${coins} 金幣`;
@@ -3910,41 +4254,142 @@ window.UIController = {
     if (!grid) return;
     grid.innerHTML = '';
 
-    window.SHOP_UPGRADES.forEach((u) => {
-      const lv = window.ShopManager.getLevel(u.id);
-      const isMax = lv >= u.costs.length;
-      const nextCost = isMax ? 0 : u.costs[lv];
-      const canAfford = !isMax && coins >= nextCost;
+    if (tab === 'upgrades') {
+      window.SHOP_UPGRADES.forEach((u) => {
+        const lv = window.ShopManager.getLevel(u.id);
+        const isMax = lv >= u.costs.length;
+        const nextCost = isMax ? 0 : u.costs[lv];
+        const canAfford = !isMax && coins >= nextCost;
 
-      const card = document.createElement('div');
-      card.className = `shop-item-card ${isMax ? 'maxed' : ''}`;
-      const dots = u.costs.map((_, i) => `<span class="lv-dot ${i < lv ? 'on' : ''}"></span>`).join('');
-      card.innerHTML = `
-        <div class="shop-item-head">
-          <span class="shop-icon">${u.icon}</span>
-          <div>
-            <div class="shop-name">${u.name}</div>
-            <div class="shop-lv-row">${dots} <span>Lv.${lv}/${u.costs.length}</span></div>
+        const card = document.createElement('div');
+        card.className = `shop-item-card ${isMax ? 'maxed' : ''}`;
+        const dots = u.costs.map((_, i) => `<span class="lv-dot ${i < lv ? 'on' : ''}"></span>`).join('');
+        card.innerHTML = `
+          <div class="shop-item-head">
+            <span class="shop-icon">${u.icon}</span>
+            <div>
+              <div class="shop-name">${u.name}</div>
+              <div class="shop-lv-row">${dots} <span>Lv.${lv}/${u.costs.length}</span></div>
+            </div>
+          </div>
+          <p class="shop-desc">${u.desc}</p>
+          <div class="shop-effect">目前效果：<strong>${lv > 0 ? u.perLevelText(lv) : '尚未升級'}</strong></div>
+          <button type="button" class="shop-buy-btn ${canAfford ? 'ready' : ''}" ${isMax || !canAfford ? 'disabled' : ''}>
+            ${isMax ? '✨ 已達最高等級 MAX' : `🪙 ${nextCost} 升級至 Lv.${lv + 1}`}
+          </button>
+        `;
+        card.querySelector('.shop-buy-btn')?.addEventListener('click', () => {
+          const res = window.ShopManager.buyUpgrade(u.id);
+          if (res.ok) {
+            window.SFX.shopBuy();
+            this.renderShopModal('upgrades');
+            this.renderWalletAndDaily();
+          }
+        });
+        grid.appendChild(card);
+      });
+    } else if (tab === 'cosmetics') {
+      const owned = window.ShopManager.getOwnedCosmetics();
+      const eq = window.ShopManager.getEquippedCosmetics();
+      const slotNames = { hat: '頭飾外觀', aura: '腳底光環', trail: '移動特效' };
+      window.SHOP_COSMETICS.forEach((c) => {
+        const isOwned = owned.includes(c.id);
+        const isEquipped = isOwned && eq[c.slot] === c.id;
+        const canAfford = !isOwned && coins >= c.cost;
+
+        const card = document.createElement('div');
+        card.className = `shop-item-card ${isEquipped ? 'maxed' : ''}`;
+        card.innerHTML = `
+          <div class="shop-item-head">
+            <span class="shop-icon">${c.icon}</span>
+            <div>
+              <div class="shop-name">${c.name}</div>
+              <div class="shop-lv-row"><span>${slotNames[c.slot] || '外觀'}</span></div>
+            </div>
+          </div>
+          <p class="shop-desc">${c.desc}</p>
+          <div class="shop-effect">狀態：<strong>${isEquipped ? '✅ 穿戴中（立即生效）' : isOwned ? '🎒 已擁有' : '尚未購買'}</strong></div>
+          <button type="button" class="shop-buy-btn ${isEquipped ? 'equipped' : isOwned ? 'owned-off' : canAfford ? 'ready' : ''}" ${!isOwned && !canAfford ? 'disabled' : ''}>
+            ${isEquipped ? '✅ 穿戴中（點擊卸下）' : isOwned ? '✨ 點擊穿戴外觀' : `🪙 ${c.cost} 購買並穿戴`}
+          </button>
+        `;
+        card.querySelector('.shop-buy-btn')?.addEventListener('click', () => {
+          const res = isOwned ? window.ShopManager.toggleCosmetic(c.id) : window.ShopManager.buyCosmetic(c.id);
+          if (res.ok) {
+            window.SFX.shopBuy();
+            this.renderShopModal('cosmetics');
+            this.renderWalletAndDaily();
+          }
+        });
+        grid.appendChild(card);
+      });
+    } else if (tab === 'abilities') {
+      const owned = window.ShopManager.getOwnedAbilities();
+      const onMap = window.ShopManager.getEnabledAbilities();
+      window.SHOP_ABILITIES.forEach((a) => {
+        const isOwned = owned.includes(a.id);
+        const isEnabled = isOwned && onMap[a.id] !== false;
+        const canAfford = !isOwned && coins >= a.cost;
+
+        const card = document.createElement('div');
+        card.className = `shop-item-card ${isEnabled ? 'maxed' : ''}`;
+        card.innerHTML = `
+          <div class="shop-item-head">
+            <span class="shop-icon">${a.icon}</span>
+            <div>
+              <div class="shop-name">${a.name}</div>
+              <div class="shop-lv-row"><span>⚡ 永久特殊裝備</span></div>
+            </div>
+          </div>
+          <p class="shop-desc">${a.desc}</p>
+          <div class="shop-effect">狀態：<strong>${isEnabled ? '⚡ 已啟用（全模式生效）' : isOwned ? '⏸ 已暫停' : '尚未解鎖'}</strong></div>
+          <button type="button" class="shop-buy-btn ${isEnabled ? 'equipped' : isOwned ? 'owned-off' : canAfford ? 'ready' : ''}" ${!isOwned && !canAfford ? 'disabled' : ''}>
+            ${isEnabled ? '⚡ 啟用中（點擊關閉）' : isOwned ? '▶ 點擊啟用能力' : `🪙 ${a.cost} 永久解鎖`}
+          </button>
+        `;
+        card.querySelector('.shop-buy-btn')?.addEventListener('click', () => {
+          const res = isOwned ? window.ShopManager.toggleAbility(a.id) : window.ShopManager.buyAbility(a.id);
+          if (res.ok) {
+            window.SFX.shopBuy();
+            this.renderShopModal('abilities');
+            this.renderWalletAndDaily();
+          }
+        });
+        grid.appendChild(card);
+      });
+    }
+  },
+
+  renderAchievementModal(cat = this.activeAchCat || 'all') {
+    this.activeAchCat = cat;
+    document.querySelectorAll('.ach-tab').forEach((t) => {
+      t.classList.toggle('active', t.dataset.achCat === cat);
+    });
+    const sum = window.AchievementManager.getSummary();
+    const progEl = document.getElementById('ach-progress-pill');
+    if (progEl) progEl.textContent = `已解鎖 ${sum.unlocked} / ${sum.total}`;
+
+    const grid = document.getElementById('ach-wall-grid');
+    if (!grid) return;
+    const list = cat === 'all'
+      ? window.ACHIEVEMENTS_DATA
+      : window.ACHIEVEMENTS_DATA.filter((a) => a.cat === cat);
+
+    grid.innerHTML = list.map((a) => {
+      const rec = sum.map[a.id];
+      const unlocked = !!rec;
+      const shareTag = rec?.shared ? ' · 🤝隊友同步' : '';
+      return `
+        <div class="ach-badge-card ${unlocked ? 'unlocked' : 'locked'}">
+          <div class="ach-badge-ic">${unlocked ? a.icon : '🔒'}</div>
+          <div class="ach-badge-body">
+            <div class="ach-badge-name">${a.name}</div>
+            <div class="ach-badge-desc">${a.desc}</div>
+            <div class="ach-badge-foot">${unlocked ? `✅ 已解鎖（已領 +${a.reward}🪙${shareTag}）` : `🎁 獎勵 +${a.reward}🪙`}</div>
           </div>
         </div>
-        <p class="shop-desc">${u.desc}</p>
-        <div class="shop-effect">目前效果：<strong>${lv > 0 ? u.perLevelText(lv) : '尚未升級'}</strong></div>
-        <button type="button" class="shop-buy-btn ${canAfford ? 'ready' : ''}" ${isMax || !canAfford ? 'disabled' : ''}>
-          ${isMax ? '✨ 已達最高等級 MAX' : `🪙 ${nextCost} 升級至 Lv.${lv + 1}`}
-        </button>
       `;
-
-      const buyBtn = card.querySelector('.shop-buy-btn');
-      buyBtn?.addEventListener('click', () => {
-        const res = window.ShopManager.buyUpgrade(u.id);
-        if (res.ok) {
-          window.SFX.shopBuy();
-          this.renderShopModal();
-          this.renderWalletAndDaily();
-        }
-      });
-      grid.appendChild(card);
-    });
+    }).join('');
   },
 
   renderLeaderboardModal(tab = 'daily') {
@@ -3971,7 +4416,7 @@ window.UIController = {
             <div class="lb-nick">${r.nickname} <span class="lb-char-tag">${ch.name}</span></div>
             <div class="lb-sub">${lv.icon} ${lv.name} · 完成 ${r.completedOrders} 單 · 最高 ${r.maxStreak} 連擊 · 👑VIP×${r.vipServed || 0}</div>
           </div>
-          <div class="lb-score">${tab === 'streak' ? `🔥 ${r.maxStreak} 連擊` : `${r.score} 分`}</div>
+          <div class="lb-score">${tab === 'streak' ? `🔥 ${r.maxStreak} 連擊` : tab === 'endless' ? `♾️ 第${r.wave || 1}波 · ${r.score}分` : `${r.score} 分`}</div>
         </div>
       `;
     }).join('');
@@ -4000,10 +4445,15 @@ window.UIController = {
       soloBox.classList.toggle('hidden', playMode === '2v2');
     }
     const pingBox = document.getElementById('hud-quick-pings');
-    if (pingBox) pingBox.classList.toggle('hidden', playMode === 'solo');
+    if (pingBox) pingBox.classList.toggle('hidden', playMode === 'solo' || playMode === 'endless');
+    const endlessEl = document.getElementById('hud-endless-pill');
+    if (endlessEl) endlessEl.classList.toggle('hidden', playMode !== 'endless');
+    document.getElementById('hud-blackout-pill')?.classList.add('hidden');
     this._lastOrdersStruct = '';
     this._lastClockText = '';
     this._lastScoreKey = '';
+    this._lastEndlessKey = '';
+    this._lastBlackoutSec = 0;
     this._lastHeldKey = '';
     this._seatTakenNotified = false;
     document.getElementById('app-shell')?.classList.remove('fever-active');
@@ -4090,6 +4540,25 @@ window.UIController = {
         if (feverSec > 0) feverEl.textContent = `🔥×1.5 ${feverSec}s`;
       }
       document.getElementById('app-shell')?.classList.toggle('fever-active', feverSec > 0);
+    }
+
+    const bSec = state.blackoutTimer > 0 ? Math.ceil(state.blackoutTimer) : 0;
+    if (bSec !== this._lastBlackoutSec) {
+      this._lastBlackoutSec = bSec;
+      const bEl = document.getElementById('hud-blackout-pill');
+      if (bEl) {
+        bEl.classList.toggle('hidden', bSec <= 0);
+        if (bSec > 0) bEl.textContent = `💡 停電 ${bSec}s`;
+      }
+    }
+
+    if (state.isEndless) {
+      const eKey = `${state.endlessWave}:${state.endlessHearts}`;
+      if (eKey !== this._lastEndlessKey) {
+        this._lastEndlessKey = eKey;
+        const eEl = document.getElementById('hud-endless-pill');
+        if (eEl) eEl.textContent = `♾️W${state.endlessWave} ❤️×${state.endlessHearts}`;
+      }
     }
 
     const walletCoins = window.ShopManager.getCoins();
@@ -4210,6 +4679,9 @@ window.UIController = {
         : res.scores.blue > res.scores.red ? '🏆 藍隊 (2P) 獲勝！' : '🤝 紅藍平手！';
       document.getElementById('res-stars').textContent = winner;
       document.getElementById('res-score').textContent = `紅 ${res.scores.red} : 藍 ${res.scores.blue}`;
+    } else if (res.isEndless || res.playMode === 'endless') {
+      document.getElementById('res-stars').textContent = `♾️ 撐過第 ${res.endlessWave || 1} 波！`;
+      document.getElementById('res-score').textContent = `${res.score} 分`;
     } else {
       document.getElementById('res-stars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
       document.getElementById('res-score').textContent = `${res.score} 分`;
@@ -4224,6 +4696,8 @@ window.UIController = {
     if (res.burntCount === 0 && res.completedOrders > 0) badges.push('🏅 零燒焦大師');
     if (res.maxStreak >= 3) badges.push(`🔥 ${res.maxStreak} 連擊廚神`);
     if (res.hazardsCleared >= 1) badges.push(`🛡️ 衛生守護者 (處理 ${res.hazardsCleared} 次危機)`);
+    if (res.repairsDone >= 1) badges.push(`🔧 閃電維修手 (搶修 ${res.repairsDone} 次故障)`);
+    if (res.isEndless) badges.push(`♾️ 無盡高峰第 ${res.endlessWave || 1} 波`);
     if (stars === 3) badges.push('🌟 米芝蓮三星主廚');
     document.getElementById('res-coins').textContent = `🪙 +${res.coins} (庫存 ${res.totalWallet})`;
     const achEl = document.getElementById('res-achievements');
