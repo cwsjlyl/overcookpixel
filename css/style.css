@@ -366,9 +366,79 @@ html, body {
   display: flex;
   justify-content: center;
   align-items: center;
+  gap: 8px;
   padding: 3px 10px max(4px, env(safe-area-inset-bottom));
   background: rgba(16, 11, 26, 0.95);
   border-top: 1.5px solid rgba(245, 185, 50, 0.3);
+}
+.quick-pings {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.quick-ping-btn {
+  min-width: 28px;
+  min-height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid rgba(253, 224, 71, 0.45);
+  background: rgba(36, 26, 54, 0.92);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.quick-ping-btn:active { transform: scale(0.9); background: rgba(245, 185, 50, 0.35); }
+
+/* FEVER 狂熱模式螢幕邊框流光 */
+#app-shell.fever-active::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 18;
+  box-shadow: inset 0 0 24px rgba(250, 204, 21, 0.65), inset 0 0 6px rgba(249, 115, 22, 0.9);
+  animation: feverGlow 0.7s ease-in-out infinite alternate;
+}
+@keyframes feverGlow {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+
+.rematch-pulse {
+  animation: urgentPulse 0.4s infinite alternate;
+  box-shadow: 0 0 0 3px rgba(253, 224, 71, 0.85) !important;
+}
+
+.star-progress-pill {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 900;
+  color: #fde047;
+  background: rgba(245, 185, 50, 0.14);
+  border: 1px solid rgba(253, 224, 71, 0.4);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+/* Android 專屬極速 GPU 合成優化（停用昂貴 backdrop-filter 與陰影重繪） */
+.is-android .overlay-backdrop,
+.is-android #portrait-guard,
+.is-android .lobby-shell {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.is-android #game-viewport canvas {
+  box-shadow: 0 0 0 2px rgba(245, 185, 50, 0.35);
+}
+.is-android .order-icon,
+.is-android .char-avatar {
+  filter: none !important;
+}
+.is-android #hd2d-postfx {
+  display: none;
 }
 .held-hint-pill {
   display: flex;

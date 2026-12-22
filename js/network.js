@@ -40,11 +40,15 @@ class MultiplayerManager {
 
     this.onRosterChanged = null;
     this.onStartMatch = null;
+    this.onMatchEnded = null;
+    this.onRematchRequest = null;
     this.onStatusChanged = null;
     this.onSeatAiTakeover = null;
+    this.onSeatReclaimed = null;
     this.onSnapshot = null;
     this.onReconnectStatus = null;
     this.onRoomChanged = null;
+    this.onQuickPing = null;
 
     var self = this;
     this._reconnectBudget = window.OP64_NET.createReconnectBudget({
@@ -109,20 +113,35 @@ class MultiplayerManager {
 
   _saveSession() {
     if (!this.roomCode || !this.playerId) return;
+    var payload = {
+      playerId: this.playerId,
+      joinedAt: this.joinedAt,
+      roomCode: this.roomCode,
+      team: this.team,
+      nickname: this.nickname,
+      playMode: this.playMode,
+      levelId: this.levelId,
+      characterId: this.characterId,
+      phase: this.phase,
+      savedAt: Date.now()
+    };
     try {
-      sessionStorage.setItem('op64_mp_session', JSON.stringify({
-        playerId: this.playerId,
-        joinedAt: this.joinedAt,
-        roomCode: this.roomCode,
-        team: this.team,
-        nickname: this.nickname,
-        playMode: this.playMode,
-        levelId: this.levelId,
-        characterId: this.characterId,
-        phase: this.phase,
-        savedAt: Date.now()
-      }));
+      sessionStorage.setItem('op64_mp_session', JSON.stringify(payload));
     } catch (err) { /* 略過 */ }
+    try {
+      localStorage.setItem('op64_last_mp_seat', JSON.stringify(payload));
+    } catch (err) { /* 略過 */ }
+  }
+
+  _readLastSeat() {
+    try {
+      var raw = JSON.parse(localStorage.getItem('op64_last_mp_seat') || 'null');
+      if (!raw || !raw.roomCode || !raw.playerId) return null;
+      if (Date.now() - Number(raw.savedAt || 0) > 30 * 60 * 1000) return null;
+      return raw;
+    } catch (err) {
+      return null;
+    }
   }
 
   _clearSession() {
@@ -311,6 +330,16 @@ class MultiplayerManager {
       if (!this.isHost) this.rememberSnapshot(payload);
     } else if (event === 'START_MATCH') {
       if (this.onStartMatch) this.onStartMatch(payload);
+    } else if (event === 'MATCH_ENDED') {
+      this.phase = 'lobby';
+      this.simulating = false;
+      this._saveSession();
+      this.trackPresence();
+      if (this.onMatchEnded) this.onMatchEnded(payload);
+    } else if (event === 'REMATCH_REQUEST') {
+      if (this.onRematchRequest) this.onRematchRequest(payload);
+    } else if (event === 'QUICK_PING') {
+      if (this.onQuickPing) this.onQuickPing(payload);
     } else if (event === 'MATCH_SNAPSHOT') {
       this.rememberSnapshot(payload);
       this._resuming = false;
@@ -319,28 +348,45 @@ class MultiplayerManager {
     } else if (event === 'REQUEST_SNAPSHOT') {
       if (!this.isHost || !this.scene || !this.scene.matchActive) return;
       if (this.scene.takenOverIds && this.scene.takenOverIds.has(payload.playerId)) {
-        this._send('SEAT_AI_TAKEOVER', { playerId: payload.playerId, nickname: payload.nickname || '同學' });
-        return;
+        // 允許原玩家重連時直接接回被 AI 暫代的座位！
+        if (this.scene.reclaimAISeat) {
+          this.scene.reclaimAISeat(payload);
+          this._send('SEAT_RECLAIMED', { playerId: payload.playerId, nickname: payload.nickname || '同學' });
+        }
+      }
+      this._send('MATCH_SNAPSHOT', this.scene.exportMatchSnapshot());
+    } else if (event === 'RECLAIM_SEAT') {
+      if (!this.isHost || !this.scene || !this.scene.matchActive) return;
+      if (this.scene.reclaimAISeat) {
+        this.scene.reclaimAISeat(payload);
+        this._send('SEAT_RECLAIMED', { playerId: payload.playerId, nickname: payload.nickname || '同學' });
       }
       this._send('MATCH_SNAPSHOT', this.scene.exportMatchSnapshot());
     } else if (event === 'SEAT_AI_TAKEOVER') {
       if (this.onSeatAiTakeover) this.onSeatAiTakeover(payload);
+    } else if (event === 'SEAT_RECLAIMED') {
+      if (this.onSeatReclaimed) this.onSeatReclaimed(payload);
     } else if (event === 'PLAYER_TO_LOBBY') {
       if (payload.playerId !== this.playerId && this.scene && this.scene.matchActive) {
         this.scene.convertHumanSeatToAI(payload.playerId, payload.nickname, { reason: 'leave' });
       }
     } else if (event === 'ROOM_PROBE') {
       if (this._sessionLive && payload.playerId !== this.playerId) {
+        var reclaimable = (this.scene && this.scene.matchActive && this.scene.getReclaimableSeats)
+          ? this.scene.getReclaimableSeats()
+          : [];
         this._send('ROOM_HERE', {
           playerId: this.playerId,
           id: this.playerId,
           nickname: this.nickname,
           team: this.team,
           playMode: this.playMode,
+          levelId: this.levelId,
           phase: this.phase,
           joinedAt: this.joinedAt,
           characterId: this.characterId,
-          simulating: !!this.simulating
+          simulating: !!this.simulating,
+          reclaimableSeats: reclaimable
         });
       }
     } else if (event === 'ROOM_HERE') {
@@ -360,7 +406,7 @@ class MultiplayerManager {
       if (gen !== self._subGen) return;
       self._ingestPresence();
     });
-    ['MOVE_TARGET', 'STATION_ACTION_REQ', 'STATION_STATE_SYNC', 'START_MATCH', 'PING', 'REQUEST_SNAPSHOT', 'MATCH_SNAPSHOT', 'SEAT_AI_TAKEOVER', 'PLAYER_TO_LOBBY', 'ROOM_PROBE', 'ROOM_HERE']
+    ['MOVE_TARGET', 'STATION_ACTION_REQ', 'STATION_STATE_SYNC', 'START_MATCH', 'MATCH_ENDED', 'REMATCH_REQUEST', 'QUICK_PING', 'PING', 'REQUEST_SNAPSHOT', 'MATCH_SNAPSHOT', 'RECLAIM_SEAT', 'SEAT_AI_TAKEOVER', 'SEAT_RECLAIMED', 'PLAYER_TO_LOBBY', 'ROOM_PROBE', 'ROOM_HERE']
       .forEach(function (event) {
         channel.on('broadcast', { event: event }, function (msg) {
           if (gen !== self._subGen) return;
@@ -605,6 +651,42 @@ class MultiplayerManager {
     this.roomCode = clean;
     var seen = await this._askWhoIsHere(1200);
     var saved = this._readSession();
+    var lastSeat = this._readLastSeat();
+
+    // 檢查房間是否正在進行中，且有屬於同一位玩家的「AI 接管座位」可立即接回！
+    var matchedSeat = null;
+    var playingHost = null;
+    var selfNick = String(this.nickname || '').trim().toLowerCase();
+    (this._probeReplies || []).forEach(function (reply) {
+      if (!reply || reply.phase !== 'playing') return;
+      if (!playingHost || reply.simulating) playingHost = reply;
+      var seats = reply.reclaimableSeats || [];
+      for (var i = 0; i < seats.length; i++) {
+        var s = seats[i];
+        if (!s || !s.playerId) continue;
+        var idMatch = s.playerId === this.playerId || (lastSeat && lastSeat.roomCode === clean && s.playerId === lastSeat.playerId);
+        var nickMatch = selfNick && s.nickname && String(s.nickname).trim().toLowerCase() === selfNick;
+        if (idMatch || nickMatch) {
+          matchedSeat = s;
+          break;
+        }
+      }
+    }, this);
+
+    var canReclaim = !!matchedSeat;
+    if (canReclaim) {
+      this._resuming = true;
+      var prevPid = this.playerId;
+      this.playerId = matchedSeat.playerId;
+      if (matchedSeat.team === 'blue' || matchedSeat.team === 'red') this.team = matchedSeat.team;
+      if (playingHost && playingHost.levelId) this.levelId = playingHost.levelId;
+      if (prevPid !== this.playerId) {
+        // 用原本的 playerId 重新綁定 Presence key，讓房主精準識別為同一位玩家
+        var reopened = await this._subscribe(clean);
+        if (!reopened.ok) return reopened;
+      }
+    }
+
     var decision = window.OP64_NET.evaluateJoin(
       seen,
       this.playerId,
@@ -617,19 +699,24 @@ class MultiplayerManager {
       return decision;
     }
     this.playMode = decision.playMode;
-    this.team = decision.team;
+    this.team = canReclaim && matchedSeat.team ? matchedSeat.team : decision.team;
     if (saved && saved.roomCode === clean && saved.playerId === this.playerId && saved.joinedAt) {
       this.joinedAt = saved.joinedAt;
+    } else if (lastSeat && lastSeat.roomCode === clean && lastSeat.playerId === this.playerId && lastSeat.joinedAt) {
+      this.joinedAt = lastSeat.joinedAt;
     } else {
       this.joinedAt = Date.now();
     }
-    if (saved && saved.phase === 'playing' && this._resuming) this.phase = 'playing';
+    if (canReclaim || (saved && saved.phase === 'playing' && this._resuming)) this.phase = 'playing';
     await this.trackPresence();
     await this._waitPresence(400);
     this._electHost();
     this._sessionLive = true;
     this._resuming = false;
     this._saveSession();
+    if (canReclaim) {
+      this.sendReclaimSeat();
+    }
     if (this.onStatusChanged) this.onStatusChanged(true);
     if (this.onRoomChanged) this.onRoomChanged();
     return {
@@ -637,8 +724,10 @@ class MultiplayerManager {
       roomCode: clean,
       isHost: this.isHost,
       playMode: this.playMode,
+      levelId: this.levelId,
       team: this.team,
       switched: !!decision.switched,
+      reclaimed: canReclaim,
       empty: Object.keys(seen).length === 0
     };
   }
@@ -788,6 +877,43 @@ class MultiplayerManager {
   broadcastStartMatch(config) {
     if (!this.connected || !this.channel) return;
     this._send('START_MATCH', config || {});
+  }
+
+  broadcastMatchEnded(resultPayload) {
+    if (!this.connected || !this.channel) return;
+    this.phase = 'lobby';
+    this.simulating = false;
+    this._saveSession();
+    this._send('MATCH_ENDED', resultPayload || {});
+    this.trackPresence();
+  }
+
+  sendRematchRequest(payload) {
+    if (!this.connected || !this.channel) return;
+    this._send('REMATCH_REQUEST', Object.assign({
+      playerId: this.playerId,
+      nickname: this.nickname
+    }, payload || {}));
+  }
+
+  sendReclaimSeat() {
+    if (!this.connected || !this.channel) return;
+    this._send('RECLAIM_SEAT', {
+      playerId: this.playerId,
+      nickname: this.nickname,
+      characterId: this.characterId,
+      team: this.team
+    });
+  }
+
+  sendQuickPing(kind, label) {
+    if (!this.connected || !this.channel) return;
+    this._send('QUICK_PING', {
+      playerId: this.playerId,
+      nickname: this.nickname,
+      kind: kind,
+      label: label
+    });
   }
 
   broadcastSeatAi(payload) {

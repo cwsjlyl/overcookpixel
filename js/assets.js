@@ -8,13 +8,17 @@
 window.ASSET_MANIFEST = {
   cellSize: 128,
   sheets: {
-    items_l1:     { path: 'sprites/items_l1_64.png',     cols: 4, rows: 4 },
-    items_l2:     { path: 'sprites/items_l2_64.png',     cols: 4, rows: 3 },
-    items_l3:     { path: 'sprites/items_l3_64.png',     cols: 4, rows: 3 },
-    items_l4:     { path: 'sprites/items_l4_64.png',     cols: 4, rows: 4 },
-    stations:     { path: 'sprites/stations_64.png',       cols: 4, rows: 3 },
-    slicer:       { path: 'sprites/station_slicer_64.png', cols: 1, rows: 1 },
-    characters_9: { path: 'sprites/characters_9_64.png',   cols: 3, rows: 3 }
+    items_l1:         { path: 'sprites/items_l1_64.png',         cols: 4, rows: 4 },
+    items_l2:         { path: 'sprites/items_l2_64.png',         cols: 4, rows: 3 },
+    items_l3:         { path: 'sprites/items_l3_64.png',         cols: 4, rows: 3 },
+    items_l4:         { path: 'sprites/items_l4_64.png',         cols: 4, rows: 4 },
+    items_l5:         { path: 'sprites/items_l5_64.png',         cols: 4, rows: 3 },
+    items_l6:         { path: 'sprites/items_l6_64.png',         cols: 4, rows: 3 },
+    items_l7:         { path: 'sprites/items_l7_64.png',         cols: 4, rows: 3 },
+    stations:         { path: 'sprites/stations_64.png',         cols: 4, rows: 3 },
+    slicer:           { path: 'sprites/station_slicer_64.png',   cols: 1, rows: 1 },
+    characters_9:     { path: 'sprites/characters_9_64.png',     cols: 3, rows: 3 },
+    characters_extra: { path: 'sprites/characters_extra_64.png', cols: 3, rows: 1 }
   },
   itemMap: {
     // Level 1: 傳統餐廳 (4x4)
@@ -77,7 +81,49 @@ window.ASSET_MANIFEST = {
     dish_yangzhou_fried_rice: ['items_l4', 2, 2],
     item_dimsum_raw:          ['items_l4', 3, 2],
     hazard_rat:               ['items_l4', 2, 3],
-    hazard_water:             ['items_l4', 3, 3]
+    hazard_water:             ['items_l4', 3, 3],
+
+    // Level 5: 冰雪甜點屋 (4x3)
+    item_batter_raw:          ['items_l5', 0, 0],
+    item_waffle_cooked:       ['items_l5', 1, 0],
+    item_pancake_cooked:      ['items_l5', 2, 0],
+    item_strawberry_raw:      ['items_l5', 3, 0],
+    item_strawberry_sliced:   ['items_l5', 0, 1],
+    item_banana_raw:          ['items_l5', 1, 1],
+    item_banana_sliced:       ['items_l5', 2, 1],
+    item_cream:               ['items_l5', 3, 1],
+    item_choco_sauce:         ['items_l5', 0, 2],
+    dish_strawberry_waffle:   ['items_l5', 1, 2],
+    dish_choco_pancake:       ['items_l5', 2, 2],
+    dish_berry_parfait:       ['items_l5', 3, 2],
+
+    // Level 6: 火山燒烤屋 (4x3)
+    item_wagyu_raw:           ['items_l6', 0, 0],
+    item_wagyu_sliced:        ['items_l6', 1, 0],
+    item_wagyu_cooked:        ['items_l6', 2, 0],
+    item_chicken_raw:         ['items_l6', 3, 0],
+    item_chicken_skewer_raw:  ['items_l6', 0, 1],
+    item_chicken_cooked:      ['items_l6', 1, 1],
+    item_pepper_raw:          ['items_l6', 2, 1],
+    item_pepper_sliced:       ['items_l6', 3, 1],
+    item_garlic_raw:          ['items_l6', 0, 2],
+    item_garlic_sliced:       ['items_l6', 1, 2],
+    item_bbq_sauce:           ['items_l6', 2, 2],
+    dish_volcano_platter:     ['items_l6', 3, 2],
+
+    // Level 7: 太空拉麵艦 (4x3)
+    item_ramen_raw:           ['items_l7', 0, 0],
+    item_ramen_cooked:        ['items_l7', 1, 0],
+    item_pork_raw:            ['items_l7', 2, 0],
+    item_pork_breaded:        ['items_l7', 3, 0],
+    item_katsu_cooked:        ['items_l7', 0, 1],
+    item_egg_raw:             ['items_l7', 1, 1],
+    item_egg_halved:          ['items_l7', 2, 1],
+    item_corn_raw:            ['items_l7', 3, 1],
+    item_corn_kernels:        ['items_l7', 0, 2],
+    dish_tonkotsu_ramen:      ['items_l7', 1, 2],
+    dish_katsu_bento:         ['items_l7', 2, 2],
+    dish_galactic_combo:      ['items_l7', 3, 2]
   },
   stationMap: {
     st_counter:     ['stations', 0, 0],
@@ -105,7 +151,10 @@ window.ASSET_MANIFEST = {
     char_dragon_small: ['characters_9', 2, 1],
     char_princess:     ['characters_9', 0, 2],
     char_footballer:   ['characters_9', 1, 2],
-    char_hero:         ['characters_9', 2, 2]
+    char_hero:         ['characters_9', 2, 2],
+    char_robot:        ['characters_extra', 0, 0],
+    char_ninja:        ['characters_extra', 1, 0],
+    char_cat:          ['characters_extra', 2, 0]
   }
 };
 
@@ -293,6 +342,78 @@ window.AssetsPipeline = {
     // Level 4: 中菜大酒樓紅金花梨木地磚
     this._makeCanvas(scene, 'floor_level4_a', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#8a352b', '#a34439', '#702820', '#401410', 'imperial'));
     this._makeCanvas(scene, 'floor_level4_b', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#732922', '#8a372e', '#5e1f19', '#38100c', 'imperial'));
+
+    // Level 5: 冰雪甜點屋冰晶地磚 + 滑冰加速道 (I)
+    this._makeCanvas(scene, 'floor_level5_a', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#5a88ad', '#74a5cc', '#477091', '#274661'));
+    this._makeCanvas(scene, 'floor_level5_b', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#4a7599', '#6290b5', '#3a6080', '#203b54'));
+    this._makeCanvas(scene, 'tile_ice_floor', 128, 128, (ctx, w, h) => {
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, '#bae6fd');
+      grad.addColorStop(0.5, '#7dd3fc');
+      grad.addColorStop(1, '#38bdf8');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(16, 26); ctx.lineTo(54, 14); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(64, 96); ctx.lineTo(112, 76); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(22, 102); ctx.lineTo(48, 88); ctx.stroke();
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(1.5, 1.5, w - 3, h - 3);
+    });
+
+    // Level 6: 火山燒烤屋黑曜岩地磚 + 滾燙熔岩河 (L)
+    this._makeCanvas(scene, 'floor_level6_a', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#4a3a3a', '#5e4b4b', '#382a2a', '#241818'));
+    this._makeCanvas(scene, 'floor_level6_b', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#3d2f2f', '#4f3e3e', '#2d2121', '#1c1212'));
+    this._makeCanvas(scene, 'tile_lava_river', 128, 128, (ctx, w, h) => {
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, '#ea580c');
+      grad.addColorStop(0.5, '#dc2626');
+      grad.addColorStop(1, '#991b1b');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.78)';
+      ctx.lineWidth = 5;
+      for (let y = 22; y < h; y += 34) {
+        ctx.beginPath();
+        ctx.moveTo(8, y);
+        ctx.quadraticCurveTo(w * 0.35, y - 10, w * 0.65, y + 6);
+        ctx.quadraticCurveTo(w * 0.85, y + 10, w - 8, y);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.6)';
+      ctx.beginPath(); ctx.arc(38, 44, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(90, 88, 6, 0, Math.PI * 2); ctx.fill();
+    });
+
+    // Level 7: 太空拉麵艦金屬甲板 + 光能加速傳送帶 (>, <)
+    this._makeCanvas(scene, 'floor_level7_a', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#334155', '#475569', '#253142', '#172030'));
+    this._makeCanvas(scene, 'floor_level7_b', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#293548', '#3b4a61', '#1e293b', '#131b29'));
+    const drawBelt = (ctx, w, h, dirRight) => {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 12, w, h - 24);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(0, 8, w, 5);
+      ctx.fillRect(0, h - 13, w, 5);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const cx of [34, 86]) {
+        ctx.beginPath();
+        if (dirRight) {
+          ctx.moveTo(cx - 14, 34); ctx.lineTo(cx + 12, 64); ctx.lineTo(cx - 14, 94);
+        } else {
+          ctx.moveTo(cx + 14, 34); ctx.lineTo(cx - 12, 64); ctx.lineTo(cx + 14, 94);
+        }
+        ctx.stroke();
+      }
+    };
+    this._makeCanvas(scene, 'tile_belt_right', 128, 128, (ctx, w, h) => drawBelt(ctx, w, h, true));
+    this._makeCanvas(scene, 'tile_belt_left', 128, 128, (ctx, w, h) => drawBelt(ctx, w, h, false));
 
     // 2v2 藍隊地板
     this._makeCanvas(scene, 'floor_blue_a', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#4f688a', '#6380a6', '#3e5473', '#233045'));

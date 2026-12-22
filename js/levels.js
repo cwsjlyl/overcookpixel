@@ -93,6 +93,30 @@ window.CHARACTERS_DATA = [
     perkTitle: '聖劍刀工',
     perkDesc: '砧板切菜速度 +20%',
     mods: { speed: 1.03, chop: 1.20, cook: 1.0, wash: 1.0, tip: 1.0, burnGrace: 0, waterImmune: false, ratBonus: 1.3 }
+  },
+  {
+    id: 'robot',
+    name: '機甲廚神',
+    sprite: 'char_robot',
+    perkTitle: '機械超頻',
+    perkDesc: '自動切片機 +40%、免疫減速',
+    mods: { speed: 1.04, chop: 1.05, cook: 1.08, slicer: 1.40, wash: 1.05, tip: 1.0, burnGrace: 1.0, waterImmune: true, beltImmune: true, ratBonus: 1.0 }
+  },
+  {
+    id: 'ninja',
+    name: '影刃忍者',
+    sprite: 'char_ninja',
+    perkTitle: '瞬步雙刀',
+    perkDesc: '移速 +12%、切菜 +15%、清危機 +40%',
+    mods: { speed: 1.12, chop: 1.15, cook: 1.0, wash: 1.40, tip: 1.0, burnGrace: 0, waterImmune: false, ratBonus: 1.5 }
+  },
+  {
+    id: 'cat',
+    name: '招財貓店長',
+    sprite: 'char_cat',
+    perkTitle: '招財進寶',
+    perkDesc: '金幣 +35%、2連擊即開狂熱',
+    mods: { speed: 1.05, chop: 1.0, cook: 1.0, wash: 1.0, tip: 1.08, coinMult: 1.35, feverStreak: 2, feverBonusSec: 3, burnGrace: 0, waterImmune: false, ratBonus: 1.4 }
   }
 ];
 
@@ -155,7 +179,42 @@ window.ITEMS_META = {
   dimsum_dough_raw: { id: 'dimsum_dough_raw', name: '點心麵團', badge: '點心團', sprite: 'item_dimsum_dough', color: 0xfef3c7, chopTo: 'dimsum_wrapper' },
   dimsum_wrapper:   { id: 'dimsum_wrapper', name: '擀平點心皮', badge: '點心皮', sprite: 'item_dimsum_wrapper', color: 0xfde68a, dimsumBase: true },
   charsiu_bao_cooked: { id: 'charsiu_bao_cooked', name: '招牌叉燒包', badge: '叉燒包', sprite: 'item_charsiu_bao', color: 0xfef3c7, platable: true },
-  siumai_cooked:      { id: 'siumai_cooked', name: '蟹籽鮮蝦燒賣', badge: '燒賣', sprite: 'item_siumai', color: 0xf59e0b, platable: true }
+  siumai_cooked:      { id: 'siumai_cooked', name: '蟹籽鮮蝦燒賣', badge: '燒賣', sprite: 'item_siumai', color: 0xf59e0b, platable: true },
+
+  // ===== 第 5 關：冰雪甜點屋（滑冰加速道＋甜品烘烤） =====
+  batter_raw:        { id: 'batter_raw', name: '甜品麵糊', badge: '麵糊', sprite: 'item_batter_raw', color: 0xfef3c7, cookIn: 'oven', cookTo: 'waffle_cooked', cookTime: 4.0, cookMap: { oven: { to: 'waffle_cooked', time: 4.0 }, stove: { to: 'pancake_cooked', time: 4.0 } } },
+  waffle_cooked:     { id: 'waffle_cooked', name: '金黃窩夫', badge: '窩夫', sprite: 'item_waffle_cooked', color: 0xf59e0b, platable: true },
+  pancake_cooked:    { id: 'pancake_cooked', name: '鬆軟班戟', badge: '班戟', sprite: 'item_pancake_cooked', color: 0xd97706, platable: true },
+  strawberry_raw:    { id: 'strawberry_raw', name: '新鮮士多啤梨', badge: '士多啤梨', sprite: 'item_strawberry_raw', color: 0xef4444, chopTo: 'strawberry_sliced', sliceable: true },
+  strawberry_sliced: { id: 'strawberry_sliced', name: '士多啤梨片', badge: '莓片', sprite: 'item_strawberry_sliced', color: 0xf87171, platable: true, noCookPlatable: true },
+  banana_raw:        { id: 'banana_raw', name: '香甜香蕉', badge: '香蕉', sprite: 'item_banana_raw', color: 0xfacc15, chopTo: 'banana_sliced', sliceable: true },
+  banana_sliced:     { id: 'banana_sliced', name: '香蕉切片', badge: '蕉片', sprite: 'item_banana_sliced', color: 0xfef08a, platable: true, noCookPlatable: true },
+  cream:             { id: 'cream', name: '鮮打忌廉', badge: '忌廉', sprite: 'item_cream', color: 0xf8fafc, platable: true },
+  choco_sauce:       { id: 'choco_sauce', name: '香濃朱古力醬', badge: '朱古力', sprite: 'item_choco_sauce', color: 0x78350f, platable: true },
+
+  // ===== 第 6 關：火山燒烤屋（熔岩隔岸＋猛火快烤） =====
+  wagyu_raw:          { id: 'wagyu_raw', name: '頂級生和牛', badge: '生和牛', sprite: 'item_wagyu_raw', color: 0xdc2626, chopTo: 'wagyu_sliced', sliceable: true },
+  wagyu_sliced:       { id: 'wagyu_sliced', name: '厚切和牛片', badge: '和牛片', sprite: 'item_wagyu_sliced', color: 0xf87171, cookIn: 'stove', cookTo: 'wagyu_cooked', cookTime: 4.0 },
+  wagyu_cooked:       { id: 'wagyu_cooked', name: '火山烤和牛', badge: '烤和牛', sprite: 'item_wagyu_cooked', color: 0x7c2d12, platable: true },
+  chicken_raw:        { id: 'chicken_raw', name: '新鮮雞柳', badge: '生雞', sprite: 'item_chicken_raw', color: 0xfecaca, chopTo: 'chicken_skewer_raw' },
+  chicken_skewer_raw: { id: 'chicken_skewer_raw', name: '生雞肉串', badge: '生雞串', sprite: 'item_chicken_skewer_raw', color: 0xfda4af, cookIn: 'wok', cookTo: 'chicken_cooked', cookTime: 4.0 },
+  chicken_cooked:     { id: 'chicken_cooked', name: '炭燒雞肉串', badge: '烤雞串', sprite: 'item_chicken_cooked', color: 0xb45309, platable: true },
+  pepper_raw:         { id: 'pepper_raw', name: '彩椒雙拼', badge: '彩椒', sprite: 'item_pepper_raw', color: 0x16a34a, chopTo: 'pepper_sliced', sliceable: true },
+  pepper_sliced:      { id: 'pepper_sliced', name: '彩椒圈', badge: '彩椒片', sprite: 'item_pepper_sliced', color: 0x4ade80, platable: true, noCookPlatable: true },
+  garlic_raw:         { id: 'garlic_raw', name: '原粒蒜頭', badge: '蒜頭', sprite: 'item_garlic_raw', color: 0xf5f5f4, chopTo: 'garlic_sliced', sliceable: true },
+  garlic_sliced:      { id: 'garlic_sliced', name: '金黃蒜片', badge: '蒜片', sprite: 'item_garlic_sliced', color: 0xfde68a, platable: true, noCookPlatable: true },
+  bbq_sauce:          { id: 'bbq_sauce', name: '秘製黑椒燒烤醬', badge: '燒烤醬', sprite: 'item_bbq_sauce', color: 0x451a03, platable: true },
+
+  // ===== 第 7 關：太空拉麵艦（光能傳送帶＋拉麵吉列豬扒） =====
+  ramen_raw:     { id: 'ramen_raw', name: '生拉麵團', badge: '生拉麵', sprite: 'item_ramen_raw', color: 0xfde68a, cookIn: 'wok', cookTo: 'ramen_cooked', cookTime: 4.0 },
+  ramen_cooked:  { id: 'ramen_cooked', name: '濃湯豚骨麵', badge: '熟拉麵', sprite: 'item_ramen_cooked', color: 0xf59e0b, platable: true },
+  pork_raw:      { id: 'pork_raw', name: '厚切生豚肉', badge: '生豬扒', sprite: 'item_pork_raw', color: 0xfca5a5, chopTo: 'pork_breaded' },
+  pork_breaded:  { id: 'pork_breaded', name: '沾粉豬扒', badge: '沾粉扒', sprite: 'item_pork_breaded', color: 0xfef3c7, cookIn: 'fryer', cookTo: 'katsu_cooked', cookTime: 4.0 },
+  katsu_cooked:  { id: 'katsu_cooked', name: '脆皮吉列豬扒', badge: '吉列扒', sprite: 'item_katsu_cooked', color: 0xd97706, platable: true },
+  egg_raw:       { id: 'egg_raw', name: '溫泉蛋', badge: '溫泉蛋', sprite: 'item_egg_raw', color: 0xd6a676, chopTo: 'egg_halved', sliceable: true },
+  egg_halved:    { id: 'egg_halved', name: '溏心蛋', badge: '溏心蛋', sprite: 'item_egg_halved', color: 0xfb923c, platable: true, noCookPlatable: true },
+  corn_raw:      { id: 'corn_raw', name: '原條甜粟米', badge: '粟米', sprite: 'item_corn_raw', color: 0xfacc15, chopTo: 'corn_kernels', sliceable: true },
+  corn_kernels:  { id: 'corn_kernels', name: '金黃粟米粒', badge: '粟米粒', sprite: 'item_corn_kernels', color: 0xfde047, platable: true, noCookPlatable: true }
 };
 
 /**
@@ -463,6 +522,223 @@ window.LEVELS_DATA = [
       '#.......T|T.......#',
       '#########|#########'
     ]
+  },
+  {
+    id: 'level5',
+    index: 5,
+    name: '冰雪甜點屋',
+    englishName: 'Frosty Waffle & Parfait Café',
+    badge: 'LEVEL 5',
+    icon: '❄️',
+    hazardSummary: '⛸️ 滑冰極速通道 (+35%移速) ＋ 雙切片機甜品狂潮',
+    hazards: ['water'],
+    equipmentLabels: ['滑冰加速道', '焗爐/煎鍋', '雙切片機'],
+    starTargets: [340, 680, 1080],
+    duration: 180,
+    theme: {
+      ambientHex: 0xdff4ff,
+      accentCss: '#38bdf8',
+      cardBg: 'linear-gradient(135deg, #103b5c 0%, #172542 100%)'
+    },
+    crates: ['batter_raw', 'strawberry_raw', 'banana_raw', 'cream', 'choco_sauce'],
+    recipes: [
+      {
+        id: 'strawberry_waffle',
+        name: '士多啤梨忌廉窩夫',
+        points: 155,
+        coins: 38,
+        timeLimit: 95,
+        sprite: 'dish_strawberry_waffle',
+        ingredients: ['waffle_cooked', 'strawberry_sliced', 'cream'],
+        stepSummary: '麵糊(焗爐4s) + 士多啤梨(切) + 鮮忌廉'
+      },
+      {
+        id: 'choco_pancake',
+        name: '朱古力香蕉班戟',
+        points: 155,
+        coins: 38,
+        timeLimit: 95,
+        sprite: 'dish_choco_pancake',
+        ingredients: ['pancake_cooked', 'banana_sliced', 'choco_sauce'],
+        stepSummary: '麵糊(平底鍋4s) + 香蕉(切) + 朱古力醬'
+      },
+      {
+        id: 'berry_parfait',
+        name: '莓果朱古力芭菲',
+        points: 140,
+        coins: 35,
+        timeLimit: 90,
+        sprite: 'dish_berry_parfait',
+        ingredients: ['cream', 'strawberry_sliced', 'banana_sliced', 'choco_sauce'],
+        stepSummary: '鮮忌廉 + 士多啤梨片 + 香蕉片 + 朱古力醬'
+      }
+    ],
+    soloMap: [
+      '##O#O#S#S#VD#',
+      '1IIIIIIIIIIIW',
+      '2...#A#C#...W',
+      '3..I.....I..P',
+      '4...#C#A#...P',
+      '5IIIIIIIIIII#',
+      '#...........T',
+      '#############'
+    ],
+    versusMap: [
+      '#O#S#O#V#|#V#O#S#O#',
+      '1IIIIIIID|DIIIIIII1',
+      '2..#A#..W|W..#A#..2',
+      '3.......P|P.......3',
+      '4..#C#..#|#..#C#..4',
+      '5IIIIIII#|#IIIIIII5',
+      '#..#A#..#|#..#A#..#',
+      '#.......T|T.......#',
+      '#########|#########'
+    ]
+  },
+  {
+    id: 'level6',
+    index: 6,
+    name: '火山燒烤屋',
+    englishName: 'Volcano Teppanyaki & Grill',
+    badge: 'LEVEL 6',
+    icon: '🌋',
+    hazardSummary: '🌋 熔岩河石橋 ＋ 火山猛火爐具(烹調+20%) ＋ 偷吃鼠',
+    hazards: ['rat'],
+    cookSpeedBonus: 1.2,
+    equipmentLabels: ['熔岩隔岸', '猛火烤盤', '大火鐵板'],
+    starTargets: [360, 740, 1160],
+    duration: 180,
+    theme: {
+      ambientHex: 0xffd7ba,
+      accentCss: '#f97316',
+      cardBg: 'linear-gradient(135deg, #521a0f 0%, #241010 100%)'
+    },
+    crates: ['wagyu_raw', 'chicken_raw', 'pepper_raw', 'garlic_raw', 'bbq_sauce'],
+    recipes: [
+      {
+        id: 'volcano_wagyu_steak',
+        name: '火山黑椒和牛扒',
+        points: 170,
+        coins: 44,
+        timeLimit: 95,
+        sprite: 'item_wagyu_cooked',
+        ingredients: ['wagyu_cooked', 'garlic_sliced', 'bbq_sauce'],
+        stepSummary: '生和牛(切→平底鍋) + 蒜片 + 燒烤醬'
+      },
+      {
+        id: 'grilled_chicken_skewer',
+        name: '炭燒彩椒雞肉串',
+        points: 165,
+        coins: 42,
+        timeLimit: 95,
+        sprite: 'item_chicken_cooked',
+        ingredients: ['chicken_cooked', 'pepper_sliced', 'bbq_sauce'],
+        stepSummary: '生雞(切串→大火鑊) + 彩椒片 + 燒烤醬'
+      },
+      {
+        id: 'volcano_mixed_platter',
+        name: '火山雙拼鐵板燒',
+        points: 220,
+        coins: 55,
+        timeLimit: 110,
+        sprite: 'dish_volcano_platter',
+        ingredients: ['wagyu_cooked', 'chicken_cooked', 'pepper_sliced', 'garlic_sliced'],
+        stepSummary: '烤和牛 + 烤雞串 + 彩椒片 + 蒜片'
+      }
+    ],
+    soloMap: [
+      '#S#S#L#K#KVD#',
+      '1....=......W',
+      '2..C.L.#A#..W',
+      '3....=......P',
+      '4..#.L.#C#..P',
+      '5....=......#',
+      '#....L......T',
+      '#####L#######'
+    ],
+    versusMap: [
+      '#SS#L#KV#|#VK#L#SS#',
+      '1...=...D|D...=...1',
+      '2.C.L.#.W|W.#.L.C.2',
+      '3...=...P|P...=...3',
+      '4.A.L.#.#|#.#.L.A.4',
+      '5...=...#|#...=...5',
+      '#.C.L...#|#...L.C.#',
+      '#.......T|T.......#',
+      '#########|#########'
+    ]
+  },
+  {
+    id: 'level7',
+    index: 7,
+    name: '太空拉麵艦',
+    englishName: 'Starship Galactic Ramen & Bento',
+    badge: 'LEVEL 7',
+    icon: '🚀',
+    hazardSummary: '⚡ 雙向光能傳送帶(順向+45%加速) ＋ 老鼠＆積水終極考驗',
+    hazards: ['rat', 'water'],
+    equipmentLabels: ['光能傳送帶', '拉麵湯鍋', '炸豬扒爐'],
+    starTargets: [380, 780, 1220],
+    duration: 180,
+    theme: {
+      ambientHex: 0xdae8ff,
+      accentCss: '#818cf8',
+      cardBg: 'linear-gradient(135deg, #1b1e4b 0%, #121226 100%)'
+    },
+    crates: ['ramen_raw', 'pork_raw', 'egg_raw', 'corn_raw', 'rice_raw'],
+    recipes: [
+      {
+        id: 'tonkotsu_ramen',
+        name: '黃金豚骨拉麵',
+        points: 165,
+        coins: 42,
+        timeLimit: 95,
+        sprite: 'dish_tonkotsu_ramen',
+        ingredients: ['ramen_cooked', 'egg_halved', 'corn_kernels'],
+        stepSummary: '生拉麵(大火鑊) + 溏心蛋(切) + 粟米粒(切)'
+      },
+      {
+        id: 'katsu_bento',
+        name: '酥脆吉列豬扒飯',
+        points: 180,
+        coins: 46,
+        timeLimit: 100,
+        sprite: 'dish_katsu_bento',
+        ingredients: ['rice_cooked', 'katsu_cooked', 'egg_halved'],
+        stepSummary: '白米(電飯煲) + 豬扒(切→炸爐) + 溏心蛋'
+      },
+      {
+        id: 'galactic_combo',
+        name: '宇宙豪華拉麵定食',
+        points: 230,
+        coins: 58,
+        timeLimit: 115,
+        sprite: 'dish_galactic_combo',
+        ingredients: ['ramen_cooked', 'katsu_cooked', 'egg_halved', 'corn_kernels'],
+        stepSummary: '熟拉麵 + 脆皮吉列扒 + 溏心蛋 + 粟米粒'
+      }
+    ],
+    soloMap: [
+      '#K#K#F#F#RVD#',
+      '1>>>>>>>>>>>W',
+      '2...#C#A#...W',
+      '3...........P',
+      '4...#R#C#...P',
+      '5<<<<<<<<<<<#',
+      '#...........T',
+      '#############'
+    ],
+    versusMap: [
+      '#K#F#R#V#|#V#R#F#K#',
+      '1>>>>>>>D|D<<<<<<<1',
+      '2..#C#..W|W..#C#..2',
+      '3.......P|P.......3',
+      '4..#A#..#|#..#A#..4',
+      '5<<<<<<<#|#>>>>>>>5',
+      '#..#C#..#|#..#C#..#',
+      '#.......T|T.......#',
+      '#########|#########'
+    ]
   }
 ];
 
@@ -580,10 +856,12 @@ window.RecipeLogic = {
       const m = window.ITEMS_META[itemObj.id];
       if (!m) return itemObj.id;
       if (m.chopTo) return m.sliceable ? `${m.badge} ➔ ⚡切片機 / 🔪砧板` : `${m.badge} ➔ 🔪 砧板`;
+      if (m.cookMap) return `${m.badge} ➔ 🔥焗爐(窩夫) / 🍳煎鍋(班戟)`;
       if (m.cookIn === 'stove') return `${m.badge} ➔ 🍳 平底鍋`;
       if (m.cookIn === 'fryer') return `${m.badge} ➔ 🍟 炸爐`;
       if (m.cookIn === 'rice_cooker') return `${m.badge} ➔ 🍚 電飯煲`;
       if (m.cookIn === 'wok') return `${m.badge} ➔ 🥘 大火鑊`;
+      if (m.cookIn === 'oven') return `${m.badge} ➔ 🔥 焗爐`;
       if (m.dimsumBase) return `${m.badge} ➔ ➕叉燒/蝦仁`;
       return `${m.badge} ➔ 🍽️ 裝碟`;
     }
