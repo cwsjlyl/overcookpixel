@@ -15,10 +15,17 @@ window.ASSET_MANIFEST = {
     items_l5:         { path: 'sprites/items_l5_64.png',         cols: 4, rows: 3 },
     items_l6:         { path: 'sprites/items_l6_64.png',         cols: 4, rows: 3 },
     items_l7:         { path: 'sprites/items_l7_64.png',         cols: 4, rows: 3 },
+    items_l8:         { path: 'sprites/items_l8_64.png',         cols: 4, rows: 3 },
+    items_l9:         { path: 'sprites/items_l9_64.png',         cols: 4, rows: 3 },
+    items_l10:        { path: 'sprites/items_l10_64.png',        cols: 4, rows: 3 },
+    items_l11:        { path: 'sprites/items_l11_64.png',        cols: 4, rows: 3 },
+    items_l12:        { path: 'sprites/items_l12_64.png',        cols: 4, rows: 3 },
+    hazards_extra:    { path: 'sprites/hazards_extra_64.png',    cols: 3, rows: 2 },
     stations:         { path: 'sprites/stations_64.png',         cols: 4, rows: 3 },
     slicer:           { path: 'sprites/station_slicer_64.png',   cols: 1, rows: 1 },
     characters_9:     { path: 'sprites/characters_9_64.png',     cols: 3, rows: 3 },
-    characters_extra: { path: 'sprites/characters_extra_64.png', cols: 3, rows: 1 }
+    characters_extra: { path: 'sprites/characters_extra_64.png', cols: 3, rows: 1 },
+    characters_extra2:{ path: 'sprites/characters_extra2_64.png',cols: 5, rows: 1 }
   },
   itemMap: {
     // Level 1: 傳統餐廳 (4x4)
@@ -123,7 +130,85 @@ window.ASSET_MANIFEST = {
     item_corn_kernels:        ['items_l7', 0, 2],
     dish_tonkotsu_ramen:      ['items_l7', 1, 2],
     dish_katsu_bento:         ['items_l7', 2, 2],
-    dish_galactic_combo:      ['items_l7', 3, 2]
+    dish_galactic_combo:      ['items_l7', 3, 2],
+
+    // 5 大全新事件與場景精靈 (3x2)
+    hazard_bat:               ['hazards_extra', 0, 0],
+    hazard_zombie:            ['hazards_extra', 1, 0],
+    hazard_bruce:             ['hazards_extra', 2, 0],
+    event_santa:              ['hazards_extra', 0, 1],
+    prop_river_boat:          ['hazards_extra', 1, 1],
+    prop_hk_neon:             ['hazards_extra', 2, 1],
+
+    // Level 8: 吸血鬼城堡 (4x3)
+    item_blood_tomato_raw:    ['items_l8', 0, 0],
+    item_blood_tomato_chop:   ['items_l8', 1, 0],
+    item_blood_soup_cooked:   ['items_l8', 2, 0],
+    item_garlic_dough_raw:    ['items_l8', 3, 0],
+    item_garlic_dough_chop:   ['items_l8', 0, 1],
+    item_garlic_bread_cooked: ['items_l8', 1, 1],
+    item_bat_berry_raw:       ['items_l8', 2, 1],
+    item_bat_berry_sliced:    ['items_l8', 3, 1],
+    item_vamp_steak_raw:      ['items_l8', 0, 2],
+    item_vamp_steak_cooked:   ['items_l8', 1, 2],
+    item_wine_grape:          ['items_l8', 2, 2],
+    dish_dracula_banquet:     ['items_l8', 3, 2],
+
+    // Level 9: 殭屍中國城 (4x3)
+    item_sticky_raw:          ['items_l9', 0, 0],
+    item_sticky_prep:         ['items_l9', 1, 0],
+    item_sticky_cooked:       ['items_l9', 2, 0],
+    item_tofu_raw:            ['items_l9', 3, 0],
+    item_tofu_chop:           ['items_l9', 0, 1],
+    item_tofu_fried:          ['items_l9', 1, 1],
+    item_chili_raw:           ['items_l9', 2, 1],
+    item_chili_sliced:        ['items_l9', 3, 1],
+    item_duck_raw:            ['items_l9', 0, 2],
+    item_duck_chop:           ['items_l9', 1, 2],
+    item_duck_cooked:         ['items_l9', 2, 2],
+    item_herbs_tea:           ['items_l9', 3, 2],
+
+    // Level 10: 香港大排檔 (4x3)
+    item_fishball_raw:        ['items_l10', 0, 0],
+    item_curry_fishball:      ['items_l10', 1, 0],
+    item_egglet_batter:       ['items_l10', 2, 0],
+    item_egglet_cooked:       ['items_l10', 3, 0],
+    item_pinebun_raw:         ['items_l10', 0, 1],
+    item_pinebun_cooked:      ['items_l10', 1, 1],
+    item_butter_raw:          ['items_l10', 2, 1],
+    item_butter_sliced:       ['items_l10', 3, 1],
+    item_hk_milktea:          ['items_l10', 0, 2],
+    dish_hk_fishball_set:     ['items_l10', 1, 2],
+    dish_hk_boloyau:          ['items_l10', 2, 2],
+    dish_hk_egglet_tea:       ['items_l10', 3, 2],
+
+    // Level 11: 聖誕雪地 (4x3)
+    item_turkey_raw:          ['items_l11', 0, 0],
+    item_turkey_prep:         ['items_l11', 1, 0],
+    item_turkey_cooked:       ['items_l11', 2, 0],
+    item_ginger_raw:          ['items_l11', 3, 0],
+    item_ginger_cut:          ['items_l11', 0, 1],
+    item_ginger_cooked:       ['items_l11', 1, 1],
+    item_cranberry_raw:       ['items_l11', 2, 1],
+    item_cranberry_sliced:    ['items_l11', 3, 1],
+    item_mash_raw:            ['items_l11', 0, 2],
+    item_mash_cooked:         ['items_l11', 1, 2],
+    item_cocoa_cup:           ['items_l11', 2, 2],
+    dish_xmas_feast:          ['items_l11', 3, 2],
+
+    // Level 12: 兩座孤島 (4x3)
+    item_coconut_raw:         ['items_l12', 0, 0],
+    item_coconut_sliced:      ['items_l12', 1, 0],
+    item_crab_raw:            ['items_l12', 2, 0],
+    item_crab_chop:           ['items_l12', 3, 0],
+    item_crab_cooked:         ['items_l12', 0, 1],
+    item_pineapple_raw:       ['items_l12', 1, 1],
+    item_pineapple_sliced:    ['items_l12', 2, 1],
+    item_island_fish_raw:     ['items_l12', 3, 1],
+    item_island_fish_chop:    ['items_l12', 0, 2],
+    item_island_fish_fried:   ['items_l12', 1, 2],
+    item_lime_herb:           ['items_l12', 2, 2],
+    dish_island_feast:        ['items_l12', 3, 2]
   },
   stationMap: {
     st_counter:     ['stations', 0, 0],
@@ -154,7 +239,12 @@ window.ASSET_MANIFEST = {
     char_hero:         ['characters_9', 2, 2],
     char_robot:        ['characters_extra', 0, 0],
     char_ninja:        ['characters_extra', 1, 0],
-    char_cat:          ['characters_extra', 2, 0]
+    char_cat:          ['characters_extra', 2, 0],
+    char_hunter:       ['characters_extra2', 0, 0],
+    char_taoist:       ['characters_extra2', 1, 0],
+    char_kungfu:       ['characters_extra2', 2, 0],
+    char_elf:          ['characters_extra2', 3, 0],
+    char_captain:      ['characters_extra2', 4, 0]
   }
 };
 
@@ -163,7 +253,7 @@ window.IconDataUrls = {};
 window.AssetsPipeline = {
   preloadExternalSheets(scene) {
     Object.entries(window.ASSET_MANIFEST.sheets).forEach(([key, cfg]) => {
-      scene.load.image(`sheet_${key}`, cfg.path);
+      scene.load.image(`sheet_${key}`, `${cfg.path}?v=20261223a`);
     });
   },
 
@@ -194,6 +284,8 @@ window.AssetsPipeline = {
   buildAllTextures(scene) {
     const manifest = window.ASSET_MANIFEST;
     const loadedSheets = {};
+    const isAndroid = /Android/i.test(navigator.userAgent || '');
+    const cellPx = isAndroid ? 96 : 128;
 
     Object.keys(manifest.sheets).forEach((sKey) => {
       const pk = `sheet_${sKey}`;
@@ -211,7 +303,7 @@ window.AssetsPipeline = {
     Object.entries(manifest.stationMap).forEach(([texKey, [sheetKey, col, row]]) => {
       if (loadedSheets[sheetKey]) {
         const s = loadedSheets[sheetKey];
-        const c = this._sliceCellToCanvas(s.img, col, row, s.cols, s.rows, 128);
+        const c = this._sliceCellToCanvas(s.img, col, row, s.cols, s.rows, cellPx);
         if (scene.textures.exists(texKey)) scene.textures.remove(texKey);
         scene.textures.addCanvas(texKey, c);
       } else {
@@ -224,7 +316,7 @@ window.AssetsPipeline = {
       let c = null;
       if (loadedSheets[sheetKey]) {
         const s = loadedSheets[sheetKey];
-        c = this._sliceCellToCanvas(s.img, col, row, s.cols, s.rows, 128);
+        c = this._sliceCellToCanvas(s.img, col, row, s.cols, s.rows, cellPx);
         if (scene.textures.exists(texKey)) scene.textures.remove(texKey);
         scene.textures.addCanvas(texKey, c);
       } else {
@@ -235,12 +327,12 @@ window.AssetsPipeline = {
       }
     });
 
-    // 3. 9 款可選角色貼圖 + 選角大頭貼 DataURL 快取
+    // 3. 17 款可選角色貼圖 + 選角大頭貼 DataURL 快取
     Object.entries(manifest.characterMap).forEach(([texKey, [sheetKey, col, row]]) => {
       let c = null;
       if (loadedSheets[sheetKey]) {
         const s = loadedSheets[sheetKey];
-        c = this._sliceCellToCanvas(s.img, col, row, s.cols, s.rows, 128);
+        c = this._sliceCellToCanvas(s.img, col, row, s.cols, s.rows, cellPx);
         if (scene.textures.exists(texKey)) scene.textures.remove(texKey);
         scene.textures.addCanvas(texKey, c);
       } else {
@@ -414,6 +506,26 @@ window.AssetsPipeline = {
     };
     this._makeCanvas(scene, 'tile_belt_right', 128, 128, (ctx, w, h) => drawBelt(ctx, w, h, true));
     this._makeCanvas(scene, 'tile_belt_left', 128, 128, (ctx, w, h) => drawBelt(ctx, w, h, false));
+
+    // Level 8: 吸血鬼城堡哥德暗紫石磚
+    this._makeCanvas(scene, 'floor_level8_a', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#3b294a', '#4e3761', '#2b1d36', '#1a1024', 'imperial'));
+    this._makeCanvas(scene, 'floor_level8_b', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#2f203d', '#402c52', '#22162e', '#140c1c', 'imperial'));
+
+    // Level 9: 殭屍中國城青石古巷
+    this._makeCanvas(scene, 'floor_level9_a', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#2c5454', '#3b6e6e', '#1f3f3f', '#122626', 'imperial'));
+    this._makeCanvas(scene, 'floor_level9_b', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#244545', '#325c5c', '#193333', '#0e1f1f', 'imperial'));
+
+    // Level 10: 香港大排檔經典懷舊冰室綠白格仔磚
+    this._makeCanvas(scene, 'floor_level10_a', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#d8e3d5', '#edf5eb', '#bfccb9', '#5d7a64'));
+    this._makeCanvas(scene, 'floor_level10_b', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#2c7a5b', '#3a9470', '#1e5e44', '#133d2c'));
+
+    // Level 11: 聖誕雪地溫暖雪松地磚
+    this._makeCanvas(scene, 'floor_level11_a', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#dce8f2', '#f1f7fc', '#bfd4e6', '#7b9cb8'));
+    this._makeCanvas(scene, 'floor_level11_b', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#b8d1e5', '#cee2f2', '#9bb9d1', '#6687a3'));
+
+    // Level 12: 兩座孤島熱帶金沙竹木地台
+    this._makeCanvas(scene, 'floor_level12_a', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#c8a165', '#ddb77c', '#ad874d', '#6e5229', 'wood'));
+    this._makeCanvas(scene, 'floor_level12_b', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#b58d52', '#caa164', '#9c763f', '#634822', 'wood'));
 
     // 2v2 藍隊地板
     this._makeCanvas(scene, 'floor_blue_a', 128, 128, (ctx, w, h) => drawTile(ctx, w, h, '#4f688a', '#6380a6', '#3e5473', '#233045'));

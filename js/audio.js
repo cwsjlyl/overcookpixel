@@ -239,6 +239,34 @@ class ConsoleSoundEngine {
       this._tone('sine', f * 1.5, f * 1.5, 0.16, 0.05, i * 0.06);
     });
   }
+
+  batSwoop() {
+    this._tone('sine', 1650, 920, 0.09, 0.09, 0);
+    this._tone('sine', 1420, 760, 0.11, 0.08, 0.08);
+  }
+
+  zombieGroan() {
+    this._tone('sawtooth', 165, 110, 0.28, 0.11, 0);
+    this._tone('triangle', 125, 82, 0.3, 0.09, 0.1);
+  }
+
+  bruceWatah() {
+    // 李小龍經典高亢戰吼「阿打！」
+    this._tone('sawtooth', 320, 880, 0.12, 0.12, 0);
+    this._tone('triangle', 880, 620, 0.18, 0.14, 0.11);
+  }
+
+  santaHoHo() {
+    // 聖誕鈴聲 Ho Ho Ho!
+    [784, 987.77, 1174.66, 1567.98].forEach((f, i) => {
+      this._tone('sine', f, f * 1.02, 0.16, 0.11, i * 0.08);
+    });
+  }
+
+  boatSplash() {
+    this._tone('sine', 240, 380, 0.1, 0.09, 0);
+    this._tone('triangle', 360, 210, 0.12, 0.08, 0.05);
+  }
 }
 
 window.SFX = new ConsoleSoundEngine();

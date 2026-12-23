@@ -54,12 +54,15 @@ class KitchenScene extends Phaser.Scene {
     this.timeLeft = 180;
     this.matchActive = false;
     this._matchFinalized = false;
+    this.texturesReady = false;
+    this._pendingBuildArgs = null;
     this.isAndroid = /Android/i.test(navigator.userAgent || '');
-    // Android GPU 上 Light2D 逐像素動態光源極耗效能，預設改用輕量加法光暈（玩家仍可手動按「光影」開啟）
+    // Android 改採穩定 Canvas 渲染 + 停用重載 Light2D，杜絕黑底綠框貼圖遺失與卡頓！
     this.useLights = !this.isAndroid;
     this.lightsSupported = false;
     this.dynamicLights = [];
     this.dirtyReturnTimers = [];
+    this.riverBoats = [];
     this.hostSyncAccum = 0;
     this.hudSyncAccum = 0;
     this.guidePulseAccum = 0;
@@ -106,8 +109,32 @@ class KitchenScene extends Phaser.Scene {
 
   create() {
     this.loadedSheetNames = window.AssetsPipeline.buildAllTextures(this);
+    this.texturesReady = true;
     window.NET.scene = this;
     this.lightsSupported = this.sys.game.renderer.type === Phaser.WEBGL && !!this.lights;
+
+    // 防止 Android/iOS 從背景切回或 WebGL Context 重置時貼圖變黑底綠框 (__MISSING)
+    if (!this._boundRecovery) {
+      this._boundRecovery = true;
+      const recoverIfNeeded = () => {
+        if (!this.textures || !this.textures.exists('floor_level1_a') || !this.textures.exists('st_counter')) {
+          this.loadedSheetNames = window.AssetsPipeline.buildAllTextures(this);
+          this.texturesReady = true;
+          if (this.levelData && !this.matchActive) {
+            this.buildLevel(this.levelData.id, this.playMode, this.localCharId, false);
+          }
+        }
+        if (this.scale) this.scale.refresh();
+      };
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') setTimeout(recoverIfNeeded, 120);
+      });
+      if (this.game && this.game.canvas) {
+        this.game.canvas.addEventListener('webglcontextrestored', () => {
+          setTimeout(recoverIfNeeded, 80);
+        }, false);
+      }
+    }
 
     this.input.on('pointerdown', (pointer) => {
       if (!this.matchActive) return;
@@ -125,7 +152,13 @@ class KitchenScene extends Phaser.Scene {
       window.UIController.onAssetsReady(this.loadedSheetNames);
     }
 
-    this.buildLevel('level1', 'solo', this.localCharId, false);
+    if (this._pendingBuildArgs) {
+      const args = this._pendingBuildArgs;
+      this._pendingBuildArgs = null;
+      this.buildLevel(...args);
+    } else {
+      this.buildLevel('level1', 'solo', this.localCharId, false);
+    }
   }
 
   setupKeyboard() {
@@ -180,6 +213,7 @@ class KitchenScene extends Phaser.Scene {
     this.aiChefs = [];
     this.remoteChefs.clear();
     this.hazards = [];
+    this.riverBoats = [];
     this.dynamicLights = [];
     this.dirtyReturnTimers = [];
     this.pathDots = [];
@@ -190,6 +224,12 @@ class KitchenScene extends Phaser.Scene {
   }
 
   buildLevel(levelId, playMode = 'solo', characterId = 'chef_male', startImmediately = true, dailyConfig = null, customDurationSec = null) {
+    // 若貼圖尚未載入完成（常見於 Android 剛重入／快速點開始），先排隊等待 create() 建好貼圖，杜絕黑底綠框！
+    if (!this.texturesReady || !this.textures.exists('st_counter')) {
+      this._pendingBuildArgs = [levelId, playMode, characterId, startImmediately, dailyConfig, customDurationSec];
+      if (startImmediately) this.showBannerToast('⏳ 正在載入 64-Bit 廚房貼圖，馬上開工…', 'info');
+      return;
+    }
     this.clearSceneWorld();
     this.levelData = window.RecipeLogic.getLevelById(levelId);
     this.playMode = playMode;
@@ -273,6 +313,7 @@ class KitchenScene extends Phaser.Scene {
         if (playMode === '2v2' && teamSide === 'blue') {
           floorTex = ((gx + gy) % 2 === 0) ? 'floor_blue_a' : 'floor_blue_b';
         }
+        if (!this.textures.exists(floorTex)) floorTex = 'floor_level1_a';
         const floorImg = this.add.image(px, py, floorTex).setDisplaySize(TILE_PX, TILE_PX).setDepth(1);
         floorImg.setData('supportsLight', true);
         this.lit(floorImg);
@@ -306,9 +347,25 @@ class KitchenScene extends Phaser.Scene {
     }).setOrigin(0.5);
     this.statusBubbleContainer.add([this.statusBubbleBg, this.statusBubbleTxt]);
 
-    // 3. 建立角色（單人 / 雙人合作 / 四人 2v2）並預先以 BFS 計算 100% 可到達的安全地板
+    // 3. 建立角色（單人 / 雙人合作 / 四人 2v2 / 兩座孤島左右分工）與香港霓虹裝飾／河流漂流小船
+    if (this.levelData.hasHkNeon && this.textures.exists('prop_hk_neon')) {
+      const signCols = playMode === '2v2' ? [0, 9, 18] : [0, 6, 12];
+      const labels = ['香港大排檔', '正宗魚蛋', '冰火菠蘿油'];
+      signCols.forEach((sc, idx) => {
+        const sx = sc * TILE_PX + TILE_PX / 2;
+        const sy = (this.gridH - 1) * TILE_PX + TILE_PX / 2;
+        this.add.image(sx, sy - 6, 'prop_hk_neon').setDisplaySize(54, 42).setDepth(16);
+        this.add.text(sx, sy + 20, labels[idx % labels.length], {
+          fontFamily: '"Noto Sans TC", sans-serif', fontSize: '11px', fontStyle: 'bold',
+          color: '#5eead4', backgroundColor: 'rgba(15, 23, 42, 0.88)', padding: { x: 4, y: 1 }
+        }).setOrigin(0.5).setDepth(17);
+      });
+    }
     this.spawnChefs();
     this.computeReachableFloors();
+    if (this.levelData.isTwinIslands) {
+      this.spawnRiverBoats();
+    }
 
     // 4. 重設分數、訂單、危機與狀態（支援玩家自選 3 / 4 / 5 分鐘）
     this.score = 0;
@@ -540,9 +597,16 @@ class KitchenScene extends Phaser.Scene {
         path: [],
         pendingStation: null,
         pendingHazard: null,
+        pendingBoat: null,
         activeAction: null,
         held: null,
         baseSpeed: 315 * (charData.mods.speed || 1),
+        slowTimer: 0,
+        stunTimer: 0,
+        statusTag: this.add.text(px, py - 62, '', {
+          fontFamily: '"Noto Sans TC", sans-serif', fontSize: '13px', fontStyle: 'bold',
+          color: '#fde047', stroke: '#120c18', strokeThickness: 4
+        }).setOrigin(0.5).setDepth(49).setVisible(false),
         chopSfxAccum: 0,
         trailAccum: 0,
         aiThinkAccum: Math.random() * 0.5,
@@ -556,8 +620,18 @@ class KitchenScene extends Phaser.Scene {
     };
 
     const usedChars = [this.localCharId];
+    const isTwin = !!this.levelData.isTwinIslands;
     const localTeam = this.playMode === '2v2' ? window.NET.team : 'red';
-    const localPos = this.findWalkableNear(localTeam === 'blue' ? 14 : 3, 3);
+    // 兩座孤島模式：房主／本機玩家在左島(gx=3)備料切菜，合作夥伴／AI 在右島(gx=9)烹調出餐！
+    let prefLocalX = localTeam === 'blue' ? 14 : 3;
+    if (isTwin) {
+      if (this.playMode === '2v2') {
+        prefLocalX = localTeam === 'blue' ? (window.NET.isHost ? 16 : 12) : (window.NET.isHost ? 2 : 6);
+      } else {
+        prefLocalX = (!window.NET.connected || window.NET.isHost) ? 3 : 9;
+      }
+    }
+    const localPos = this.findWalkableNear(prefLocalX, 3);
     this.localChef = createChefEntity(
       window.NET.playerId,
       window.NET.nickname || '玩家',
@@ -581,7 +655,15 @@ class KitchenScene extends Phaser.Scene {
         if (mTeam === 'red' && redHumans >= 2) return;
         if (mTeam === 'blue' && blueHumans >= 2) return;
       }
-      const pos = this.findWalkableNear(mTeam === 'blue' && this.playMode === '2v2' ? 15 : 8, 3 + (i % 3));
+      let prefRx = mTeam === 'blue' && this.playMode === '2v2' ? 15 : 8;
+      if (isTwin) {
+        if (this.playMode === '2v2') {
+          prefRx = mTeam === 'blue' ? (localTeam === 'blue' && prefLocalX > 14 ? 12 : 16) : (localTeam === 'red' && prefLocalX < 4 ? 6 : 2);
+        } else {
+          prefRx = prefLocalX < 6 ? 9 : 3;
+        }
+      }
+      const pos = this.findWalkableNear(prefRx, 3 + (i % 3));
       const rc = createChefEntity(m.id, m.nickname || '夥伴', mTeam, m.characterId || pickOtherChar(usedChars, i), pos.gx, pos.gy, false, false);
       usedChars.push(rc.charId);
       this.remoteChefs.set(m.id, rc);
@@ -589,30 +671,35 @@ class KitchenScene extends Phaser.Scene {
       else redHumans += 1;
     });
 
-    // 雙人合作 (coop)：若線上未滿 2 人，自動補 1 位 AI 合作搭檔！
-    if (this.playMode === 'coop' && this.chefs.length < 2) {
+    // 雙人合作 (coop) 或 兩座孤島（即使單人／無盡也自動配一位對岸孤島 AI 搭檔才能隔河送餐！）：
+    if ((this.playMode === 'coop' || (isTwin && this.playMode !== '2v2')) && this.chefs.length < 2) {
       const partnerChar = pickOtherChar(usedChars, 0);
       usedChars.push(partnerChar);
-      const pos = this.findWalkableNear(8, 5);
-      createChefEntity('ai_coop_1', 'AI 搭檔', 'red', partnerChar, pos.gx, pos.gy, false, true);
+      const partnerX = isTwin ? (prefLocalX < 6 ? 9 : 3) : 8;
+      const pos = this.findWalkableNear(partnerX, 4);
+      createChefEntity('ai_coop_1', isTwin ? '對岸搭檔 AI' : 'AI 搭檔', 'red', partnerChar, pos.gx, pos.gy, false, true);
     }
 
-    // 四人 2v2 對戰：確保紅隊 2 人、藍隊 2 人（不足人數由 AI 隊友與對手補齊！）
+    // 四人 2v2 對戰：確保紅隊 2 人、藍隊 2 人（兩座孤島保證每隊左右島各 1 人！）
     if (this.playMode === '2v2') {
-      const redCount = this.chefs.filter((c) => c.team === 'red').length;
-      const blueCount = this.chefs.filter((c) => c.team === 'blue').length;
+      const redChefs = this.chefs.filter((c) => c.team === 'red');
+      const blueChefs = this.chefs.filter((c) => c.team === 'blue');
 
-      for (let i = redCount; i < 2; i++) {
+      for (let i = redChefs.length; i < 2; i++) {
         const cid = pickOtherChar(usedChars, i + 1);
         usedChars.push(cid);
-        const pos = this.findWalkableNear(5, 5 + i);
-        createChefEntity(`ai_red_${i}`, '紅隊 AI 隊友', 'red', cid, pos.gx, pos.gy, false, true);
+        const rx = isTwin ? (redChefs.some((c) => c.gx < 4) ? 6 : 2) : 5;
+        const pos = this.findWalkableNear(rx, 4 + i);
+        const c = createChefEntity(`ai_red_${i}`, '紅隊 AI 隊友', 'red', cid, pos.gx, pos.gy, false, true);
+        redChefs.push(c);
       }
-      for (let i = blueCount; i < 2; i++) {
+      for (let i = blueChefs.length; i < 2; i++) {
         const cid = pickOtherChar(usedChars, i + 3);
         usedChars.push(cid);
-        const pos = this.findWalkableNear(13 + i, 3 + i * 2);
-        createChefEntity(`ai_blue_${i}`, `藍隊 AI #${i + 1}`, 'blue', cid, pos.gx, pos.gy, false, true);
+        const bx = isTwin ? (blueChefs.some((c) => c.gx > 14) ? 12 : 16) : (13 + i);
+        const pos = this.findWalkableNear(bx, 3 + i * 2);
+        const c = createChefEntity(`ai_blue_${i}`, `藍隊 AI #${i + 1}`, 'blue', cid, pos.gx, pos.gy, false, true);
+        blueChefs.push(c);
       }
     }
 
@@ -714,10 +801,140 @@ class KitchenScene extends Phaser.Scene {
     return bestPath ? { adjacent: false, path: bestPath, targetTile: bestTile } : null;
   }
 
-  // ==================== 觸控點擊互動（含危機處理：驅趕老鼠 / 清理水流） ====================
+  // ==================== 兩座孤島：河流漂流小船系統（由上而下流動 5 艘船，雙邊協力傳菜！） ====================
+  spawnRiverBoats() {
+    this.riverBoats = [];
+    const cols = this.playMode === '2v2'
+      ? (this.levelData.riverColsVersus || [4, 14])
+      : (this.levelData.riverColsSolo || [6]);
+    const perRiver = this.playMode === '2v2' ? 4 : (this.levelData.boatCount || 5);
+    const worldH = this.gridH * TILE_PX;
+    const spacing = worldH / perRiver;
+    let uid = 1;
+
+    cols.forEach((col) => {
+      const bx = col * TILE_PX + TILE_PX / 2;
+      for (let i = 0; i < perRiver; i++) {
+        const by = i * spacing + TILE_PX * 0.5;
+        const sprite = this.add.image(bx, by, this.textures.exists('prop_river_boat') ? 'prop_river_boat' : 'st_counter')
+          .setDisplaySize(58, 72).setDepth(13);
+        const itemImg = this.add.image(bx, by - 4, 'item_plate_clean')
+          .setDisplaySize(44, 44).setDepth(17).setVisible(false);
+        const badgeTxt = this.add.text(bx, by + 24, '', {
+          fontFamily: '"Noto Sans TC", sans-serif', fontSize: '12px', fontStyle: 'bold',
+          color: '#fef08a', backgroundColor: 'rgba(15, 10, 24, 0.85)', padding: { x: 4, y: 1 }
+        }).setOrigin(0.5).setDepth(18).setVisible(false);
+        this.riverBoats.push({
+          id: uid++,
+          col,
+          x: bx,
+          y: by,
+          speed: 44,
+          item: null,
+          sprite,
+          itemImg,
+          badgeTxt
+        });
+      }
+    });
+  }
+
+  refreshBoatVisual(boat) {
+    if (!boat) return;
+    if (!boat.item) {
+      boat.itemImg.setVisible(false);
+      boat.badgeTxt.setVisible(false);
+      return;
+    }
+    const RL = window.RecipeLogic;
+    const key = RL.getItemSpriteKey(boat.item, this.levelData);
+    if (key && this.textures.exists(key)) {
+      boat.itemImg.setTexture(key).setVisible(true);
+    } else {
+      boat.itemImg.setVisible(false);
+    }
+    const lbl = boat.item.kind === 'item' ? (window.ITEMS_META[boat.item.id]?.badge || '') : RL.getBadges(boat.item).join('+');
+    if (lbl) boat.badgeTxt.setText(lbl).setVisible(true);
+    else boat.badgeTxt.setVisible(false);
+  }
+
+  updateRiverBoats(dt) {
+    if (!this.riverBoats || !this.riverBoats.length) return;
+    const worldH = this.gridH * TILE_PX;
+    const hasCaptain = this.chefs.some((c) => c.charData?.mods?.boatReach);
+    const speedMult = hasCaptain ? 1.2 : 1.0;
+
+    for (const b of this.riverBoats) {
+      if (window.NET.isHost || !window.NET.connected) {
+        b.y += b.speed * speedMult * dt;
+        if (b.y > worldH + TILE_PX * 0.45) b.y = -TILE_PX * 0.45;
+      }
+      const sway = Math.sin(performance.now() * 0.004 + b.id * 1.3) * 2;
+      b.sprite.setPosition(b.x + sway, b.y);
+      b.itemImg.setPosition(b.x + sway, b.y - 4);
+      b.badgeTxt.setPosition(b.x + sway, b.y + 24);
+    }
+  }
+
+  interactWithBoat(chef, boat) {
+    if (!chef || !boat) return false;
+    const RL = window.RecipeLogic;
+    if (!window.NET.isHost && window.NET.connected && chef.isLocal) {
+      window.NET.sendBoatRequest(boat.id, chef.held);
+      return true;
+    }
+    const reachDist = chef.charData?.mods?.boatReach ? TILE_PX * 2.4 : TILE_PX * 1.75;
+    if (Math.hypot(chef.x - boat.x, chef.y - boat.y) > reachDist) {
+      if (chef.isLocal) this.showFloatingToast(boat.x, boat.y, '小船漂遠了，再點一次靠近！', '#7dd3fc');
+      return false;
+    }
+    const held = chef.held;
+    let changed = false;
+    if (held && !boat.item) {
+      boat.item = RL.cloneItem(held);
+      chef.held = null;
+      window.SFX.boatSplash();
+      if (chef.isLocal) this.showFloatingToast(boat.x, boat.y, '🚣 已放上小船傳送至對岸！', '#7dd3fc');
+      changed = true;
+    } else if (!held && boat.item) {
+      chef.held = RL.cloneItem(boat.item);
+      boat.item = null;
+      window.SFX.pickup();
+      changed = true;
+    } else if (held && held.kind === 'plate' && boat.item?.kind === 'item' && RL.canAddToPlate(held, boat.item, this.levelData)) {
+      held.ingredients.push(boat.item.id);
+      boat.item = null;
+      window.SFX.pickup();
+      this.spawnSparkles(boat.x, boat.y, 0xfde047, 8);
+      changed = true;
+    } else if (held && boat.item) {
+      if (chef.isLocal) this.showActionError(boat.x, boat.y, '這艘小船已經載有食材，請放別艘空船或空手拿取！');
+    }
+    if (changed) {
+      this.refreshBoatVisual(boat);
+      this.renderChefHeld(chef);
+      if (window.NET.connected && window.NET.isHost) this.broadcastAuthoritativeState();
+    }
+    return changed;
+  }
+
+  handleHostBoatRequest(payload) {
+    if (!payload) return;
+    const rc = this.remoteChefs.get(payload.playerId);
+    const boat = this.riverBoats.find((b) => b.id === payload.boatId);
+    if (!rc || !boat) return;
+    if (payload.heldItem !== undefined) rc.held = payload.heldItem;
+    this.interactWithBoat(rc, boat);
+  }
+
+  // ==================== 觸控點擊互動（含危機處理、李小龍/殭屍/蝙蝠、以及兩座孤島小船） ====================
   handleWorldTap(worldX, worldY) {
     const chef = this.localChef;
     if (!chef) return;
+    if (chef.stunTimer > 0) {
+      this.showFloatingToast(chef.x, chef.y - 44, `💫 暈眩中 (${chef.stunTimer.toFixed(1)}s)`, '#facc15');
+      return;
+    }
 
     const gx = Math.floor(worldX / TILE_PX);
     const gy = Math.floor(worldY / TILE_PX);
@@ -731,12 +948,44 @@ class KitchenScene extends Phaser.Scene {
     window.SFX.tap();
     this.spawnTapRipple(gx * TILE_PX + TILE_PX / 2, gy * TILE_PX + TILE_PX / 2);
 
-    // 優先檢查是否點擊到「突發危機」（老鼠或水流積水）！
-    const tappedHazard = this.hazards.find((h) => !h.telegraphing && Math.hypot(h.x - worldX, h.y - worldY) <= 58);
+    // 優先檢查是否點擊到「兩座孤島漂流小船」！
+    if (this.riverBoats && this.riverBoats.length) {
+      const tappedBoat = this.riverBoats.find((b) => Math.hypot(b.x - worldX, b.y - worldY) <= 52);
+      if (tappedBoat) {
+        this.interruptChefAction(chef);
+        this.clearStationHighlight();
+        const bankCol = chef.x < tappedBoat.x ? tappedBoat.col - 1 : tappedBoat.col + 1;
+        const targetRow = Phaser.Math.Clamp(Math.floor(tappedBoat.y / TILE_PX), 1, this.gridH - 2);
+        const cx = Math.floor(chef.x / TILE_PX);
+        const cy = Math.floor(chef.y / TILE_PX);
+        if (Math.abs(cx - tappedBoat.col) <= 1 && Math.abs(cy - targetRow) <= (chef.charData?.mods?.boatReach ? 2 : 1)) {
+          chef.path = [];
+          chef.pendingBoat = null;
+          this.clearPathDots();
+          this.interactWithBoat(chef, tappedBoat);
+        } else {
+          const path = this.findPathAStar(cx, cy, bankCol, targetRow, chef.team);
+          if (path) {
+            chef.path = path;
+            chef.pendingStation = null;
+            chef.pendingHazard = null;
+            chef.pendingBoat = tappedBoat;
+            this.drawPathDots(path);
+          } else {
+            this.showActionError(tappedBoat.x, tappedBoat.y, '請靠近自己這一側的河岸再點小船！');
+          }
+        }
+        return;
+      }
+    }
+
+    // 優先檢查是否點擊到「突發危機」（老鼠／積水／蝙蝠／殭屍／李小龍）！
+    const tappedHazard = this.hazards.find((h) => !h.telegraphing && Math.hypot(h.x - worldX, h.y - worldY) <= 62);
     if (tappedHazard) {
       this.interruptChefAction(chef);
       this.clearStationHighlight();
-      const nav = this.findBestAdjacentPath(chef, tappedHazard.gx, tappedHazard.gy);
+      chef.pendingBoat = null;
+      const nav = this.findBestAdjacentPath(chef, Math.floor(tappedHazard.x / TILE_PX), Math.floor(tappedHazard.y / TILE_PX));
       if (nav) {
         if (nav.adjacent) {
           chef.path = [];
@@ -892,6 +1141,12 @@ class KitchenScene extends Phaser.Scene {
     if (this.hazards.length >= maxHazards) return;
 
     const kind = types[Math.floor(Math.random() * types.length)];
+    // 聖誕雪地特別事件：聖誕老人驚喜空降送「已備好食材」！
+    if (kind === 'santa') {
+      this.triggerSantaDelivery();
+      return;
+    }
+
     const candidates = [];
     for (let gy = 1; gy < this.gridH - 1; gy++) {
       for (let gx = 1; gx < this.gridW - 1; gx++) {
@@ -901,7 +1156,6 @@ class KitchenScene extends Phaser.Scene {
         if (this.reachableFloorSet && !this.reachableFloorSet.has(coordKey)) continue;
         if (this.bridgeTileSet && this.bridgeTileSet.has(coordKey)) continue;
         if (this.hazards.some((h) => h.gx === gx && h.gy === gy)) continue;
-        // 2v2 確保同一側廚房不會同時擠 2 個危機
         if (this.playMode === '2v2') {
           const isRedSide = gx < 9;
           const sideHas = this.hazards.some((h) => (isRedSide ? h.gx < 9 : h.gx > 9));
@@ -916,27 +1170,36 @@ class KitchenScene extends Phaser.Scene {
     const px = spot.gx * TILE_PX + TILE_PX / 2;
     const py = spot.gy * TILE_PX + TILE_PX / 2;
 
-    // 1.5 秒預警圈（專業遊戲設計：讓玩家有預判時間！）
-    const warnRing = this.add.circle(px, py, 36, kind === 'rat' ? 0xef4444 : 0x38bdf8, 0.25)
-      .setStrokeStyle(4, kind === 'rat' ? 0xf87171 : 0x7dd3fc, 0.95)
+    const ringColors = { rat: 0xef4444, water: 0x38bdf8, bat: 0xa855f7, zombie: 0x14b8a6, bruce: 0xfacc15 };
+    const warnLabels = {
+      rat: '⚠️ 老鼠出沒！',
+      water: '🌊 河水湧入！',
+      bat: '🦇 蝙蝠俯衝！',
+      zombie: '🧟 殭屍現身！',
+      bruce: '🥋 李小龍登場！'
+    };
+
+    const warnRing = this.add.circle(px, py, 36, ringColors[kind] || 0xef4444, 0.25)
+      .setStrokeStyle(4, ringColors[kind] || 0xf87171, 0.95)
       .setDepth(19);
-    const warnTxt = this.add.text(px, py - 42, kind === 'rat' ? '⚠️ 老鼠出沒！' : '🌊 河水湧入！', {
+    const warnTxt = this.add.text(px, py - 42, warnLabels[kind] || '⚠️ 突發危機！', {
       fontFamily: '"Noto Sans TC", sans-serif', fontSize: '15px', fontStyle: 'bold',
       color: '#fffbeb', stroke: '#120c18', strokeThickness: 4
     }).setOrigin(0.5).setDepth(49);
 
     const haz = {
       uid: this.hazardSeq++,
-      kind, // 'rat' | 'water'
+      kind, // 'rat' | 'water' | 'bat' | 'zombie' | 'bruce'
       gx: spot.gx,
       gy: spot.gy,
       x: px,
       y: py,
       telegraphing: true,
       telegraphTimer: 1.4,
-      lifeTimer: kind === 'rat' ? 16.0 : 28.0,
+      lifeTimer: kind === 'water' ? 28.0 : kind === 'bruce' ? 11.0 : kind === 'zombie' ? 14.0 : 15.0,
       mopProgress: 0,
       moveAccum: 0,
+      targetStation: null,
       warnRing,
       warnTxt,
       sprite: null,
@@ -947,16 +1210,65 @@ class KitchenScene extends Phaser.Scene {
     if (kind === 'rat') {
       window.SFX.ratSqueak();
       this.showBannerToast('🐭 警告：廚房出現偷吃老鼠！請點擊老鼠將牠趕走（+25分）！', 'warn');
+    } else if (kind === 'bat') {
+      window.SFX.batSwoop();
+      this.showBannerToast('🦇 吸血鬼蝙蝠來偷食物了！快點擊蝙蝠驅趕（+35分）！', 'warn');
+    } else if (kind === 'zombie') {
+      window.SFX.zombieGroan();
+      this.showBannerToast('🧟 殭屍追過來了！被咬會減速 5 秒，快點擊貼符驅逐（+40分）！', 'warn');
+    } else if (kind === 'bruce') {
+      window.SFX.bruceWatah();
+      this.showBannerToast('🥋 阿打！李小龍衝進廚房！被踢暈會停 2 秒，快閃避或點擊切磋（+45分）！', 'warn');
     } else {
       window.SFX.waterSplash();
       this.showBannerToast('🌊 注意：河水湧上地板造成積水減速！點擊積水清理（+20分）！', 'info');
     }
   }
 
+  triggerSantaDelivery() {
+    if (!this.orders.length) return;
+    const emptyCounters = this.stations.filter((s) => s.type === 'counter' && !s.item);
+    if (!emptyCounters.length) return;
+    const RL = window.RecipeLogic;
+    const firstOrd = this.orders[0];
+    const rec = this.levelData.recipes.find((r) => r.id === firstOrd.recipeId);
+    if (!rec) return;
+    const needed = rec.rawParts ? rec.rawParts : rec.ingredients;
+    const giftPool = needed.filter((id) => window.ITEMS_META[id]);
+    if (!giftPool.length) return;
+
+    const dropCount = Math.min(2, emptyCounters.length, giftPool.length);
+    const chosenCounters = emptyCounters.sort(() => Math.random() - 0.5).slice(0, dropCount);
+    const giftNames = [];
+    chosenCounters.forEach((st, idx) => {
+      const gid = giftPool[idx % giftPool.length];
+      st.item = { kind: 'item', id: gid };
+      this.refreshStationVisual(st);
+      this.spawnSparkles(st.x, st.y, 0xfde047, 14);
+      giftNames.push(window.ITEMS_META[gid]?.name || gid);
+    });
+
+    // 聖誕老人飛越廚房動畫精靈
+    window.SFX.santaHoHo();
+    const worldW = this.gridW * TILE_PX;
+    const sy = Math.floor(this.gridH * 0.4) * TILE_PX;
+    const santaSp = this.add.image(-40, sy, this.textures.exists('event_santa') ? 'event_santa' : 'char_chef_male')
+      .setDisplaySize(86, 86).setDepth(56);
+    this.tweens.add({
+      targets: santaSp,
+      x: worldW + 60,
+      y: sy - 24,
+      duration: 2400,
+      ease: 'Sine.easeInOut',
+      onComplete: () => santaSp.destroy()
+    });
+    this.showBannerToast(`🎅 Ho Ho Ho! 聖誕老人送來已備好的「${giftNames.join('、')}」放在空工作台上！`, 'ok');
+  }
+
   interactWithHazard(chef, haz) {
     if (!this.hazards.includes(haz)) return;
+    const dailyMult = this.dailyModifier?.hazardRewardMult || 1.0;
     if (haz.kind === 'rat') {
-      const dailyMult = this.dailyModifier?.hazardRewardMult || 1.0;
       const bonus = Math.round(25 * (chef.charData?.mods?.ratBonus || 1) * dailyMult);
       this.awardBonusPoints(chef.team, bonus);
       this.hazardsCleared++;
@@ -965,6 +1277,35 @@ class KitchenScene extends Phaser.Scene {
       this.spawnSparkles(haz.x, haz.y, 0xfde047, 12);
       this.showFloatingToast(haz.x, haz.y, `🐭 趕走老鼠！+${bonus}分`, '#86efac');
       this.showBannerToast(`✅ 成功趕走偷吃老鼠，獲得額外獎勵 +${bonus} 分！`, 'ok');
+      this.removeHazard(haz);
+    } else if (haz.kind === 'bat') {
+      const bonus = Math.round(35 * (chef.charData?.mods?.ratBonus || 1) * dailyMult);
+      this.awardBonusPoints(chef.team, bonus);
+      this.hazardsCleared++;
+      window.AchievementManager?.recordStat('hazardsCleared', 1);
+      window.SFX.pickup();
+      this.spawnSparkles(haz.x, haz.y, 0xc084fc, 12);
+      this.showFloatingToast(haz.x, haz.y, `🦇 驅散蝙蝠！+${bonus}分`, '#e9d5ff');
+      this.removeHazard(haz);
+    } else if (haz.kind === 'zombie') {
+      const bonus = Math.round((40 + (chef.charData?.mods?.zombieBonus || 0)) * dailyMult);
+      this.awardBonusPoints(chef.team, bonus);
+      this.hazardsCleared++;
+      window.AchievementManager?.recordStat('hazardsCleared', 1);
+      window.SFX.chopDone();
+      this.spawnSparkles(haz.x, haz.y, 0xfde047, 14);
+      this.showFloatingToast(haz.x, haz.y, `📜 貼符鎮殭屍！+${bonus}分`, '#fde047');
+      this.showBannerToast(`📜 成功貼符驅逐殭屍！獲得 +${bonus} 分！`, 'ok');
+      this.removeHazard(haz);
+    } else if (haz.kind === 'bruce') {
+      const bonus = Math.round(45 * dailyMult);
+      this.awardBonusPoints(chef.team, bonus);
+      this.hazardsCleared++;
+      window.AchievementManager?.recordStat('hazardsCleared', 1);
+      window.SFX.pickup();
+      this.spawnSparkles(haz.x, haz.y, 0xfacc15, 14);
+      this.showFloatingToast(haz.x, haz.y, `🙏 切磋過招！+${bonus}分`, '#fde047');
+      this.showBannerToast(`🥋 與李小龍精彩過招成功化解危機！+${bonus} 分！`, 'ok');
       this.removeHazard(haz);
     } else if (haz.kind === 'water') {
       chef.activeAction = { type: 'mop', hazardUid: haz.uid };
@@ -982,11 +1323,14 @@ class KitchenScene extends Phaser.Scene {
 
   updateHazards(dt) {
     const shieldMult = this.shopMods?.hasHazardShield ? 1.35 : 1.0;
+    const hasElf = this.chefs.some((c) => c.charData?.mods?.santaBoost);
+    const isSantaStage = this.levelData.hazards.includes('santa');
     if ((this.levelData.hazards.length > 0 || this.isEndless) && window.NET.isHost) {
       this.hazardSpawnTimer -= dt;
       if (this.hazardSpawnTimer <= 0) {
-        const baseMin = this.isEndless ? Math.max(16, 26 - this.endlessWave * 1.5) : 26;
-        this.hazardSpawnTimer = Phaser.Math.FloatBetween(baseMin, baseMin + 8) * shieldMult;
+        const baseMin = isSantaStage ? (hasElf ? 15 : 21) : (this.isEndless ? Math.max(16, 26 - this.endlessWave * 1.5) : 25);
+        const mult = isSantaStage ? 1.0 : shieldMult;
+        this.hazardSpawnTimer = Phaser.Math.FloatBetween(baseMin, baseMin + 7) * mult;
         if (this.levelData.hazards.length > 0) this.spawnRandomHazard();
       }
     }
@@ -1027,13 +1371,27 @@ class KitchenScene extends Phaser.Scene {
           h.warnRing = null;
           h.warnTxt = null;
 
-          const tex = h.kind === 'rat' ? 'hazard_rat' : 'hazard_water';
+          const texMap = {
+            rat: 'hazard_rat', water: 'hazard_water',
+            bat: 'hazard_bat', zombie: 'hazard_zombie', bruce: 'hazard_bruce'
+          };
+          const szMap = { rat: 66, water: 82, bat: 74, zombie: 76, bruce: 80 };
+          const badgeTxtMap = {
+            rat: '👆點擊驅趕!', water: '👆點擊拖乾',
+            bat: '👆驅散蝙蝠!', zombie: '📜點擊貼符!', bruce: '🥋點擊過招!'
+          };
+          const bgColMap = {
+            rat: 'rgba(220,38,38,0.88)', water: 'rgba(2,132,199,0.88)',
+            bat: 'rgba(126,34,206,0.9)', zombie: 'rgba(15,118,110,0.9)', bruce: 'rgba(180,83,9,0.92)'
+          };
+          const tex = this.textures.exists(texMap[h.kind]) ? texMap[h.kind] : 'hazard_rat';
+          const sz = szMap[h.kind] || 70;
           h.sprite = this.add.image(h.x, h.y, tex)
-            .setDisplaySize(h.kind === 'rat' ? 66 : 82, h.kind === 'rat' ? 66 : 82)
-            .setDepth(h.kind === 'rat' ? 23 : 8);
-          h.alertBadge = this.add.text(h.x, h.y - 36, h.kind === 'rat' ? '👆點擊驅趕!' : '👆點擊拖乾', {
+            .setDisplaySize(sz, sz)
+            .setDepth(h.kind === 'water' ? 8 : h.kind === 'bat' ? 45 : 27);
+          h.alertBadge = this.add.text(h.x, h.y - 40, badgeTxtMap[h.kind] || '👆點擊處理', {
             fontFamily: '"Noto Sans TC", sans-serif', fontSize: '13px', fontStyle: 'bold',
-            color: '#fffbeb', backgroundColor: h.kind === 'rat' ? 'rgba(220,38,38,0.88)' : 'rgba(2,132,199,0.88)',
+            color: '#fffbeb', backgroundColor: bgColMap[h.kind] || 'rgba(220,38,38,0.88)',
             padding: { x: 5, y: 2 }
           }).setOrigin(0.5).setDepth(47);
         }
@@ -1042,7 +1400,6 @@ class KitchenScene extends Phaser.Scene {
 
       h.lifeTimer -= dt;
       if (h.kind === 'rat' && h.sprite) {
-        // 老鼠每隔 2.4 秒靈活亂竄到相鄰地板
         h.moveAccum += dt;
         h.sprite.setY(h.y + Math.sin(performance.now() * 0.018) * 3);
         if (h.moveAccum >= 2.4) {
@@ -1058,8 +1415,112 @@ class KitchenScene extends Phaser.Scene {
               h.sprite.setFlipX(dx > 0);
               this.tweens.add({ targets: [h.sprite, h.alertBadge], x: h.x, duration: 380 });
               this.tweens.add({ targets: h.sprite, y: h.y, duration: 380 });
-              this.tweens.add({ targets: h.alertBadge, y: h.y - 36, duration: 380 });
+              this.tweens.add({ targets: h.alertBadge, y: h.y - 40, duration: 380 });
               break;
+            }
+          }
+        }
+      } else if (h.kind === 'bat' && h.sprite) {
+        // 🦇 吸血鬼蝙蝠：飛向有食物的工作台偷走食物（避開獵魔神父 3 格內的工作台！）
+        const hunter = this.chefs.find((c) => c.charData?.mods?.batRepel);
+        if (!h.targetStation || !h.targetStation.item) {
+          const foodStations = this.stations.filter((s) =>
+            s.item && s.type !== 'crate' && s.type !== 'plates' && s.type !== 'return'
+            && (!hunter || Math.hypot(s.x - hunter.x, s.y - hunter.y) > TILE_PX * 3)
+          );
+          h.targetStation = foodStations.length ? foodStations[Math.floor(Math.random() * foodStations.length)] : null;
+        }
+        const tx = h.targetStation ? h.targetStation.x : (this.gridW * TILE_PX * 0.5);
+        const ty = h.targetStation ? h.targetStation.y : (this.gridH * TILE_PX * 0.5);
+        const dx = tx - h.x;
+        const dy = ty - h.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 8) {
+          const bSpd = 105;
+          h.x += (dx / dist) * bSpd * dt;
+          h.y += (dy / dist) * bSpd * dt;
+          h.gx = Math.floor(h.x / TILE_PX);
+          h.gy = Math.floor(h.y / TILE_PX);
+          h.sprite.setFlipX(dx > 0);
+        }
+        const flap = Math.sin(performance.now() * 0.022) * 7;
+        h.sprite.setPosition(h.x, h.y + flap);
+        h.alertBadge.setPosition(h.x, h.y - 40 + flap * 0.5);
+        if (h.targetStation && h.targetStation.item && dist <= 26) {
+          const st = h.targetStation;
+          const stolenName = window.RecipeLogic.getItemLabel(st.item, this.levelData).split(' ')[0];
+          st.item = null;
+          if (st.state !== 'EMPTY') { st.state = 'EMPTY'; st.progress = 0; st.overcookTimer = 0; }
+          this.refreshStationVisual(st);
+          window.SFX.batSwoop();
+          this.showFloatingToast(st.x, st.y, '🦇 食物被偷走了!', '#c084fc');
+          this.showBannerToast(`🦇 糟糕！吸血鬼蝙蝠偷走了「${stolenName}」並飛走了！`, 'err');
+          this.removeHazard(h);
+          continue;
+        }
+      } else if ((h.kind === 'zombie' || h.kind === 'bruce') && h.sprite) {
+        // 🧟 殭屍追逐咬人減速 5 秒 / 🥋 李小龍飛踢打暈玩家 2 秒！
+        let targetChef = this.localChef;
+        let bestD = Infinity;
+        for (const c of this.chefs) {
+          if (c.isAI && this.chefs.some((x) => !x.isAI)) continue;
+          const d = Math.hypot(c.x - h.x, c.y - h.y);
+          if (d < bestD) { bestD = d; targetChef = c; }
+        }
+        if (targetChef) {
+          const dx = targetChef.x - h.x;
+          const dy = targetChef.y - h.y;
+          const dist = Math.hypot(dx, dy);
+          const chaseSpd = h.kind === 'bruce' ? 165 : 108;
+          if (dist > 6) {
+            h.x += (dx / dist) * chaseSpd * dt;
+            h.y += (dy / dist) * chaseSpd * dt;
+            h.gx = Math.floor(h.x / TILE_PX);
+            h.gy = Math.floor(h.y / TILE_PX);
+            h.sprite.setFlipX(dx < 0);
+          }
+          const hop = h.kind === 'zombie' ? Math.abs(Math.sin(performance.now() * 0.012)) * -14 : Math.sin(performance.now() * 0.025) * 3;
+          h.sprite.setPosition(h.x, h.y + hop);
+          h.alertBadge.setPosition(h.x, h.y - 42 + hop * 0.5);
+
+          if (dist <= 36) {
+            if (h.kind === 'zombie') {
+              if (targetChef.charData?.mods?.zombieImmune) {
+                this.awardBonusPoints(targetChef.team, 50);
+                window.SFX.chopDone();
+                this.spawnSparkles(h.x, h.y, 0xfde047, 14);
+                this.showFloatingToast(targetChef.x, targetChef.y - 36, '📜 鎮魂金符反制! +50分', '#fde047');
+                this.showBannerToast('📜 茅山道長金符護體！免疫減速並瞬間驅逐殭屍 (+50分)！', 'ok');
+              } else {
+                targetChef.slowTimer = 5.0;
+                window.SFX.zombieGroan();
+                this.vibrateMobile([30, 30, 30]);
+                this.showFloatingToast(targetChef.x, targetChef.y - 36, '🧟 被咬中！減速 5 秒', '#5eead4');
+                this.showBannerToast('🧟 糟糕！被殭屍咬到，移動速度減慢 5 秒！', 'err');
+              }
+              this.removeHazard(h);
+              continue;
+            } else if (h.kind === 'bruce') {
+              if (targetChef.charData?.mods?.stunImmune) {
+                this.awardBonusPoints(targetChef.team, 40);
+                window.SFX.pickup();
+                this.spawnSparkles(h.x, h.y, 0xfacc15, 14);
+                this.showFloatingToast(targetChef.x, targetChef.y - 36, '💥 截拳閃避! +40分', '#fde047');
+                this.showBannerToast('🥋 功夫大師完美格擋李小龍飛踢！免疫暈眩 (+40分)！', 'ok');
+              } else {
+                targetChef.stunTimer = 2.0;
+                this.interruptChefAction(targetChef);
+                targetChef.path = [];
+                targetChef.pendingStation = null;
+                targetChef.pendingHazard = null;
+                targetChef.pendingBoat = null;
+                window.SFX.bruceWatah();
+                this.vibrateMobile([50, 30, 50]);
+                this.showFloatingToast(targetChef.x, targetChef.y - 36, '💫 被李小龍打暈 2 秒!', '#facc15');
+                this.showBannerToast('🥋 阿打！被李小龍飛踢打暈，需暫停 2 秒才能再活動！', 'err');
+              }
+              this.removeHazard(h);
+              continue;
             }
           }
         }
@@ -1787,6 +2248,7 @@ class KitchenScene extends Phaser.Scene {
     if (!this.matchActive) return;
 
     this.handleKeyboardWalk(dt);
+    this.updateRiverBoats(dt);
 
     for (const chef of this.chefs) {
       this.updateChef(chef, dt);
@@ -1890,7 +2352,7 @@ class KitchenScene extends Phaser.Scene {
 
   handleKeyboardWalk(dt) {
     const chef = this.localChef;
-    if (!chef || !this.keys) return;
+    if (!chef || !this.keys || chef.stunTimer > 0) return;
     let vx = 0, vy = 0;
     if (this.keys.a.isDown || this.keys.left.isDown) vx -= 1;
     if (this.keys.d.isDown || this.keys.right.isDown) vx += 1;
@@ -1925,9 +2387,9 @@ class KitchenScene extends Phaser.Scene {
     const gy = Math.floor(chef.y / TILE_PX);
     const tKey = `${gx},${gy}`;
 
-    // 1. 冰雪甜點屋滑冰加速道 (+35% 移速！)
+    // 1. 冰雪甜點屋／聖誕雪地滑冰加速道 (+35% 移速！馴鹿精靈再加成！)
     if (this.iceTileSet && this.iceTileSet.has(tKey)) {
-      spd *= 1.35;
+      spd *= 1.35 * (chef.charData?.mods?.iceBoost || 1.0);
     }
     // 2. 太空拉麵艦光能傳送帶（順向 +45%、逆向 -20%，機甲廚神免疫逆向減速！）
     if (this.beltTiles && this.beltTiles.has(tKey)) {
@@ -1941,6 +2403,8 @@ class KitchenScene extends Phaser.Scene {
       const inWater = this.hazards.some((h) => !h.telegraphing && h.kind === 'water' && h.gx === gx && h.gy === gy);
       if (inWater) spd *= this.shopMods?.hasHazardShield ? 0.78 : 0.55;
     }
+    // 4. 殭屍咬傷減速 (-45%)
+    if (chef.slowTimer > 0) spd *= 0.55;
     if (this.blackoutTimer > 0 && this.shopMods?.hasBackupGen) spd *= 1.15;
     if (this.feverTimer > 0) spd *= 1.1;
     return spd;
@@ -1961,6 +2425,22 @@ class KitchenScene extends Phaser.Scene {
   }
 
   updateChef(chef, dt) {
+    // 狀態異常倒數：李小龍擊暈 (2s) 與 殭屍咬傷減速 (5s)
+    if (chef.slowTimer > 0) chef.slowTimer = Math.max(0, chef.slowTimer - dt);
+    if (chef.stunTimer > 0) {
+      chef.stunTimer = Math.max(0, chef.stunTimer - dt);
+      chef.actionRing.clear();
+      if (chef.statusTag) {
+        chef.statusTag.setPosition(chef.x, chef.y - 62).setText(`💫 暈眩 ${chef.stunTimer.toFixed(1)}s`).setColor('#facc15').setVisible(true);
+      }
+      this.syncChefSprites(chef, false);
+      return;
+    } else if (chef.slowTimer > 0 && chef.statusTag) {
+      chef.statusTag.setPosition(chef.x, chef.y - 62).setText(`🧟 減速 ${chef.slowTimer.toFixed(1)}s`).setColor('#5eead4').setVisible(true);
+    } else if (chef.statusTag && chef.statusTag.visible) {
+      chef.statusTag.setVisible(false);
+    }
+
     let isMoving = false;
     const nextNodePreview = chef.path && chef.path.length > 0 ? chef.path[0] : null;
     const previewDx = nextNodePreview ? (nextNodePreview.gx * TILE_PX + TILE_PX / 2) - chef.x : 0;
@@ -1981,7 +2461,11 @@ class KitchenScene extends Phaser.Scene {
         if (chef.isLocal) this.drawPathDots(chef.path);
 
         if (chef.path.length === 0) {
-          if (chef.pendingHazard) {
+          if (chef.pendingBoat) {
+            const bt = chef.pendingBoat;
+            chef.pendingBoat = null;
+            this.interactWithBoat(chef, bt);
+          } else if (chef.pendingHazard) {
             const hz = chef.pendingHazard;
             chef.pendingHazard = null;
             this.interactWithHazard(chef, hz);
@@ -2075,7 +2559,7 @@ class KitchenScene extends Phaser.Scene {
         if (!st || !st.broken) {
           chef.activeAction = null;
         } else {
-          const repMult = (this.shopMods?.repairMult || 1.0);
+          const repMult = (this.shopMods?.repairMult || 1.0) * (chef.charData?.mods?.repairBonus || 1.0);
           st.repairProgress += dt * repMult;
           chef.chopSfxAccum += dt;
           chef.walkPhase += dt * 14;
@@ -2499,6 +2983,52 @@ class KitchenScene extends Phaser.Scene {
     // 最高優先：主動搶修我方區域故障停機的廚具！
     const brokenSt = this._aiFindNearest(ai, myStations.filter((s) => s.broken && !isClaimedByTeammate(s)));
     if (brokenSt) { this.commandChefToStation(ai, brokenSt); return; }
+
+    // 🏝️ 兩座孤島專屬 AI 分工邏輯（左島備料放上小船 ／ 右島從小船接料烹調出餐！）
+    if (this.levelData.isTwinIslands && this.riverBoats && this.riverBoats.length) {
+      const canReachServe = !!serveSt;
+      const myRiverBoats = this.riverBoats.filter((b) => {
+        if (this.playMode !== '2v2') return true;
+        return ai.team === 'red' ? b.col < 9 : b.col > 9;
+      });
+      // 左島 AI（負責備料切菜 -> 放上空小船送往右島）
+      if (!canReachServe) {
+        if (ai.held && ai.held.kind === 'item') {
+          const hm = window.ITEMS_META[ai.held.id];
+          if (hm && !hm.chopTo) {
+            // 已經切好／免切，放到附近空船上！
+            const emptyBoat = myRiverBoats
+              .filter((b) => !b.item && b.y > TILE_PX * 0.6 && b.y < (this.gridH - 1.2) * TILE_PX)
+              .sort((a, b) => Math.abs(a.y - ai.y) - Math.abs(b.y - ai.y))[0];
+            if (emptyBoat) {
+              const bankCol = ai.x < emptyBoat.x ? emptyBoat.col - 1 : emptyBoat.col + 1;
+              const targetRow = Phaser.Math.Clamp(Math.floor(emptyBoat.y / TILE_PX), 1, this.gridH - 2);
+              const path = this.findPathAStar(Math.floor(ai.x / TILE_PX), Math.floor(ai.y / TILE_PX), bankCol, targetRow, ai.team);
+              if (path) { ai.path = path; ai.pendingBoat = emptyBoat; return; }
+            }
+            return;
+          }
+        }
+      } else {
+        // 右島 AI（如果空手，優先從經過的小船接起右島烹調／組裝需要的食材！）
+        if (!ai.held) {
+          const loadedBoat = myRiverBoats
+            .filter((b) => b.item && b.y > TILE_PX * 0.6 && b.y < (this.gridH - 1.2) * TILE_PX)
+            .sort((a, b) => Math.abs(a.y - ai.y) - Math.abs(b.y - ai.y))[0];
+          if (loadedBoat) {
+            const bankCol = ai.x < loadedBoat.x ? loadedBoat.col - 1 : loadedBoat.col + 1;
+            const targetRow = Phaser.Math.Clamp(Math.floor(loadedBoat.y / TILE_PX), 1, this.gridH - 2);
+            const cx = Math.floor(ai.x / TILE_PX), cy = Math.floor(ai.y / TILE_PX);
+            if (cx === bankCol && Math.abs(cy - targetRow) <= 1) {
+              this.interactWithBoat(ai, loadedBoat);
+              return;
+            }
+            const path = this.findPathAStar(cx, cy, bankCol, targetRow, ai.team);
+            if (path) { ai.path = path; ai.pendingBoat = loadedBoat; return; }
+          }
+        }
+      }
+    }
     const emptyCounters = myStations.filter((s) => s.type === 'counter' && !s.item && !isClaimedByTeammate(s));
 
     // ===== A. 手上有東西時的真實逐步處理邏輯 =====
@@ -3127,7 +3657,8 @@ class KitchenScene extends Phaser.Scene {
         cookTarget: s.cookTarget, cookDuration: s.cookDuration,
         overcookTimer: s.overcookTimer, plateCount: s.plateCount, dirtyCount: s.dirtyCount,
         broken: !!s.broken, repairProgress: s.repairProgress || 0
-      }))
+      })),
+      boats: (this.riverBoats || []).map((b) => ({ id: b.id, y: b.y, item: b.item }))
     };
   }
 
@@ -3288,6 +3819,15 @@ class KitchenScene extends Phaser.Scene {
         this.refreshStationVisual(st);
       });
     }
+    if (snap.boats && this.riverBoats && this.riverBoats.length) {
+      snap.boats.forEach((sb) => {
+        const b = this.riverBoats.find((x) => x.id === sb.id);
+        if (!b) return;
+        b.y = sb.y;
+        b.item = sb.item;
+        this.refreshBoatVisual(b);
+      });
+    }
     this.syncHudUI();
     if (this.matchActive && (snap.matchEnded || (typeof snap.timeLeft === 'number' && snap.timeLeft <= 0))) {
       this.finalizeMatch(snap);
@@ -3433,7 +3973,8 @@ window.UIController = {
     if (isAndroidDevice) document.documentElement.classList.add('is-android');
 
     this.game = new Phaser.Game({
-      type: Phaser.AUTO,
+      // Android 採用高穩定硬體加速 2D Canvas，徹底根治重入頁面 WebGL 貼圖遺失（黑底綠框）與卡頓！
+      type: isAndroidDevice ? Phaser.CANVAS : Phaser.AUTO,
       parent: 'game-viewport',
       width: 13 * TILE_PX,
       height: 8 * TILE_PX,

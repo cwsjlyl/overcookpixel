@@ -326,6 +326,8 @@ class MultiplayerManager {
       if (this.scene && payload.playerId !== this.playerId) this.scene.onRemoteMoveTarget(payload);
     } else if (event === 'STATION_ACTION_REQ') {
       if (this.isHost && this.scene) this.scene.handleHostStationRequest(payload);
+    } else if (event === 'BOAT_ACTION_REQ') {
+      if (this.isHost && this.scene && this.scene.handleHostBoatRequest) this.scene.handleHostBoatRequest(payload);
     } else if (event === 'STATION_STATE_SYNC') {
       if (!this.isHost && this.scene) this.scene.applyStationStateSync(payload);
       if (!this.isHost) this.rememberSnapshot(payload);
@@ -409,7 +411,7 @@ class MultiplayerManager {
       if (gen !== self._subGen) return;
       self._ingestPresence();
     });
-    ['MOVE_TARGET', 'STATION_ACTION_REQ', 'STATION_STATE_SYNC', 'START_MATCH', 'MATCH_ENDED', 'REMATCH_REQUEST', 'QUICK_PING', 'COOP_ACHIEVEMENT', 'PING', 'REQUEST_SNAPSHOT', 'MATCH_SNAPSHOT', 'RECLAIM_SEAT', 'SEAT_AI_TAKEOVER', 'SEAT_RECLAIMED', 'PLAYER_TO_LOBBY', 'ROOM_PROBE', 'ROOM_HERE']
+    ['MOVE_TARGET', 'STATION_ACTION_REQ', 'BOAT_ACTION_REQ', 'STATION_STATE_SYNC', 'START_MATCH', 'MATCH_ENDED', 'REMATCH_REQUEST', 'QUICK_PING', 'COOP_ACHIEVEMENT', 'PING', 'REQUEST_SNAPSHOT', 'MATCH_SNAPSHOT', 'RECLAIM_SEAT', 'SEAT_AI_TAKEOVER', 'SEAT_RECLAIMED', 'PLAYER_TO_LOBBY', 'ROOM_PROBE', 'ROOM_HERE']
       .forEach(function (event) {
         channel.on('broadcast', { event: event }, function (msg) {
           if (gen !== self._subGen) return;
@@ -868,6 +870,15 @@ class MultiplayerManager {
       stationIdx: stationIdx,
       heldItem: heldItem,
       actionKind: actionKind || 'interact'
+    });
+  }
+
+  sendBoatRequest(boatId, heldItem) {
+    if (!this.connected || !this.channel) return;
+    this._send('BOAT_ACTION_REQ', {
+      playerId: this.playerId,
+      boatId: boatId,
+      heldItem: heldItem
     });
   }
 

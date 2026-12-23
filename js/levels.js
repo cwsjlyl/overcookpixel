@@ -120,6 +120,46 @@ window.CHARACTERS_DATA = [
     perkTitle: '招財進寶',
     perkDesc: '金幣 +35%、2連擊即開狂熱',
     mods: { speed: 1.05, chop: 1.0, cook: 1.0, wash: 1.0, tip: 1.08, coinMult: 1.35, feverStreak: 2, feverBonusSec: 3, burnGrace: 0, waterImmune: false, ratBonus: 1.4 }
+  },
+  {
+    id: 'hunter',
+    name: '獵魔神父',
+    sprite: 'char_hunter',
+    perkTitle: '驅魔聖光',
+    perkDesc: '蝙蝠不敢靠近、驅逐蝙蝠/老鼠 2.5 倍分、切菜 +12%',
+    mods: { speed: 1.05, chop: 1.12, cook: 1.0, wash: 1.0, tip: 1.0, batRepel: true, ratBonus: 2.5, burnGrace: 0, waterImmune: false }
+  },
+  {
+    id: 'taoist',
+    name: '茅山道長',
+    sprite: 'char_taoist',
+    perkTitle: '鎮魂金符',
+    perkDesc: '完全免疫殭屍咬傷減速、貼符驅鬼 +50分、烹調 +10%',
+    mods: { speed: 1.03, chop: 1.0, cook: 1.10, wash: 1.0, tip: 1.0, zombieImmune: true, zombieBonus: 50, burnGrace: 0, waterImmune: false, ratBonus: 1.2 }
+  },
+  {
+    id: 'kungfu',
+    name: '功夫大師',
+    sprite: 'char_kungfu',
+    perkTitle: '截拳閃避',
+    perkDesc: '免疫李小龍擊暈、移速 +14%、鑊與煎鍋 +15%',
+    mods: { speed: 1.14, chop: 1.05, cook: 1.15, wash: 1.0, tip: 1.0, stunImmune: true, burnGrace: 0, waterImmune: false, ratBonus: 1.3 }
+  },
+  {
+    id: 'elf',
+    name: '聖誕馴鹿精靈',
+    sprite: 'char_elf',
+    perkTitle: '馴鹿禮遇',
+    perkDesc: '聖誕老人多來 +35%、冰面極速、金幣 +25%',
+    mods: { speed: 1.06, chop: 1.05, cook: 1.0, wash: 1.0, tip: 1.06, coinMult: 1.25, santaBoost: 1.35, iceBoost: 1.15, burnGrace: 0, waterImmune: true, ratBonus: 1.0 }
+  },
+  {
+    id: 'captain',
+    name: '孤島船長',
+    sprite: 'char_captain',
+    perkTitle: '順風航行',
+    perkDesc: '孤島小船隔岸好抓且航速更快、洗碗與搶修 +35%',
+    mods: { speed: 1.07, chop: 1.05, cook: 1.05, wash: 1.35, repairBonus: 1.35, boatReach: true, tip: 1.0, burnGrace: 0, waterImmune: true, ratBonus: 1.0 }
   }
 ];
 
@@ -217,7 +257,71 @@ window.ITEMS_META = {
   egg_raw:       { id: 'egg_raw', name: '溫泉蛋', badge: '溫泉蛋', sprite: 'item_egg_raw', color: 0xd6a676, chopTo: 'egg_halved', sliceable: true },
   egg_halved:    { id: 'egg_halved', name: '溏心蛋', badge: '溏心蛋', sprite: 'item_egg_halved', color: 0xfb923c, platable: true, noCookPlatable: true },
   corn_raw:      { id: 'corn_raw', name: '原條甜粟米', badge: '粟米', sprite: 'item_corn_raw', color: 0xfacc15, chopTo: 'corn_kernels', sliceable: true },
-  corn_kernels:  { id: 'corn_kernels', name: '金黃粟米粒', badge: '粟米粒', sprite: 'item_corn_kernels', color: 0xfde047, platable: true, noCookPlatable: true }
+  corn_kernels:  { id: 'corn_kernels', name: '金黃粟米粒', badge: '粟米粒', sprite: 'item_corn_kernels', color: 0xfde047, platable: true, noCookPlatable: true },
+
+  // ===== 第 8 關：吸血鬼城堡（蝙蝠突襲偷食） =====
+  blood_tomato_raw:    { id: 'blood_tomato_raw', name: '血紅蕃茄', badge: '血蕃茄', sprite: 'item_blood_tomato_raw', color: 0xdc2626, chopTo: 'blood_tomato_chop', sliceable: true },
+  blood_tomato_chop:   { id: 'blood_tomato_chop', name: '切丁血蕃茄', badge: '茄丁', sprite: 'item_blood_tomato_chop', color: 0xef4444, cookIn: 'stove', cookTo: 'blood_soup_cooked', cookTime: 4.0 },
+  blood_soup_cooked:   { id: 'blood_soup_cooked', name: '紅寶石濃湯', badge: '紅寶湯', sprite: 'item_blood_soup_cooked', color: 0xb91c1c, platable: true },
+  garlic_dough_raw:    { id: 'garlic_dough_raw', name: '蒜香麵團', badge: '蒜麵團', sprite: 'item_garlic_dough_raw', color: 0xfef3c7, chopTo: 'garlic_dough_chop', sliceable: true },
+  garlic_dough_chop:   { id: 'garlic_dough_chop', name: '切條蒜包', badge: '生蒜包', sprite: 'item_garlic_dough_chop', color: 0xfde68a, cookIn: 'oven', cookTo: 'garlic_bread_cooked', cookTime: 4.0 },
+  garlic_bread_cooked: { id: 'garlic_bread_cooked', name: '黃金蒜蓉包', badge: '蒜蓉包', sprite: 'item_garlic_bread_cooked', color: 0xd97706, platable: true },
+  bat_berry_raw:       { id: 'bat_berry_raw', name: '古堡夜莓', badge: '夜莓', sprite: 'item_bat_berry_raw', color: 0x6d28d9, chopTo: 'bat_berry_sliced', sliceable: true },
+  bat_berry_sliced:    { id: 'bat_berry_sliced', name: '夜莓切片', badge: '夜莓片', sprite: 'item_bat_berry_sliced', color: 0x8b5cf6, platable: true, noCookPlatable: true },
+  vamp_steak_raw:      { id: 'vamp_steak_raw', name: '古堡菲力牛', badge: '古堡牛', sprite: 'item_vamp_steak_raw', color: 0x991b1b, cookIn: 'stove', cookTo: 'vamp_steak_cooked', cookTime: 4.0 },
+  vamp_steak_cooked:   { id: 'vamp_steak_cooked', name: '炙烤菲力牛扒', badge: '菲力扒', sprite: 'item_vamp_steak_cooked', color: 0x7c2d12, platable: true },
+  wine_grape:          { id: 'wine_grape', name: '紅酒秘製醬', badge: '紅酒醬', sprite: 'item_wine_grape', color: 0x881337, platable: true },
+
+  // ===== 第 9 關：殭屍中國城（跳跳殭屍追逐咬人減速） =====
+  sticky_raw:      { id: 'sticky_raw', name: '生糯米雞料', badge: '糯米料', sprite: 'item_sticky_raw', color: 0x4d7c0f, chopTo: 'sticky_prep' },
+  sticky_prep:     { id: 'sticky_prep', name: '包好糯米雞', badge: '生糯雞', sprite: 'item_sticky_prep', color: 0x65a30d, cookIn: 'steamer', cookTo: 'sticky_cooked', cookTime: 4.2 },
+  sticky_cooked:   { id: 'sticky_cooked', name: '鎮魂荷葉糯米雞', badge: '糯米雞', sprite: 'item_sticky_cooked', color: 0xd97706, platable: true },
+  tofu_raw:        { id: 'tofu_raw', name: '白玉老豆腐', badge: '白豆腐', sprite: 'item_tofu_raw', color: 0xfefce8, chopTo: 'tofu_chop', sliceable: true },
+  tofu_chop:       { id: 'tofu_chop', name: '切塊豆腐', badge: '豆腐粒', sprite: 'item_tofu_chop', color: 0xfef9c3, cookIn: 'fryer', cookTo: 'tofu_fried', cookTime: 3.8 },
+  tofu_fried:      { id: 'tofu_fried', name: '金黃脆皮豆腐', badge: '脆豆腐', sprite: 'item_tofu_fried', color: 0xf59e0b, platable: true },
+  chili_raw:       { id: 'chili_raw', name: '朝天紅辣椒', badge: '辣椒', sprite: 'item_chili_raw', color: 0xdc2626, chopTo: 'chili_sliced', sliceable: true },
+  chili_sliced:    { id: 'chili_sliced', name: '鮮辣紅椒圈', badge: '辣椒圈', sprite: 'item_chili_sliced', color: 0xef4444, platable: true, noCookPlatable: true },
+  duck_raw:        { id: 'duck_raw', name: '秘製生鴨胸', badge: '生鴨胸', sprite: 'item_duck_raw', color: 0xb91c1c, chopTo: 'duck_chop', sliceable: true },
+  duck_chop:       { id: 'duck_chop', name: '生鴨片', badge: '生鴨片', sprite: 'item_duck_chop', color: 0xf87171, cookIn: 'wok', cookTo: 'duck_cooked', cookTime: 4.0 },
+  duck_cooked:     { id: 'duck_cooked', name: '夜市香酥烤鴨', badge: '香酥鴨', sprite: 'item_duck_cooked', color: 0x92400e, platable: true },
+  herbs_tea:       { id: 'herbs_tea', name: '古法八寶涼茶', badge: '涼茶', sprite: 'item_herbs_tea', color: 0x78350f, platable: true },
+
+  // ===== 第 10 關：香港大排檔（香港特色小食 ＋ 李小龍追逐擊暈2秒） =====
+  fishball_raw:    { id: 'fishball_raw', name: '彈牙生魚蛋', badge: '生魚蛋', sprite: 'item_fishball_raw', color: 0xfef3c7, cookIn: 'wok', cookTo: 'curry_fishball', cookTime: 3.8 },
+  curry_fishball:  { id: 'curry_fishball', name: '陳皮咖哩魚蛋', badge: '咖哩魚蛋', sprite: 'item_curry_fishball', color: 0xea580c, platable: true },
+  egglet_batter:   { id: 'egglet_batter', name: '雞蛋仔蛋漿', badge: '蛋仔漿', sprite: 'item_egglet_batter', color: 0xfde68a, cookIn: 'stove', cookTo: 'egglet_cooked', cookTime: 4.0 },
+  egglet_cooked:   { id: 'egglet_cooked', name: '黃金脆雞蛋仔', badge: '雞蛋仔', sprite: 'item_egglet_cooked', color: 0xd97706, platable: true },
+  pinebun_raw:     { id: 'pinebun_raw', name: '生菠蘿包麵團', badge: '生菠蘿包', sprite: 'item_pinebun_raw', color: 0xfef3c7, cookIn: 'oven', cookTo: 'pinebun_cooked', cookTime: 4.0 },
+  pinebun_cooked:  { id: 'pinebun_cooked', name: '新鮮出爐菠蘿包', badge: '菠蘿包', sprite: 'item_pinebun_cooked', color: 0xf59e0b, platable: true },
+  butter_raw:      { id: 'butter_raw', name: '冰凍厚牛油塊', badge: '牛油塊', sprite: 'item_butter_raw', color: 0xfef08a, chopTo: 'butter_sliced', sliceable: true },
+  butter_sliced:   { id: 'butter_sliced', name: '冰鎮厚切牛油', badge: '厚牛油', sprite: 'item_butter_sliced', color: 0xfacc15, platable: true, noCookPlatable: true },
+  hk_milktea:      { id: 'hk_milktea', name: '港式絲襪奶茶', badge: '絲襪奶茶', sprite: 'item_hk_milktea', color: 0x92400e, platable: true },
+
+  // ===== 第 11 關：聖誕雪地（聖誕老人驚喜空降送備好食材） =====
+  turkey_raw:       { id: 'turkey_raw', name: '聖誕生火雞', badge: '生火雞', sprite: 'item_turkey_raw', color: 0xfecaca, chopTo: 'turkey_prep' },
+  turkey_prep:      { id: 'turkey_prep', name: '醃好火雞排', badge: '醃火雞', sprite: 'item_turkey_prep', color: 0xfca5a5, cookIn: 'oven', cookTo: 'turkey_cooked', cookTime: 4.2 },
+  turkey_cooked:    { id: 'turkey_cooked', name: '金黃烤火雞', badge: '烤火雞', sprite: 'item_turkey_cooked', color: 0xb45309, platable: true },
+  ginger_raw:       { id: 'ginger_raw', name: '薑餅麵團', badge: '薑餅團', sprite: 'item_ginger_raw', color: 0x92400e, chopTo: 'ginger_cut', sliceable: true },
+  ginger_cut:       { id: 'ginger_cut', name: '生薑餅人', badge: '生薑餅', sprite: 'item_ginger_cut', color: 0xb45309, cookIn: 'oven', cookTo: 'ginger_cooked', cookTime: 3.8 },
+  ginger_cooked:    { id: 'ginger_cooked', name: '糖霜薑餅人', badge: '薑餅人', sprite: 'item_ginger_cooked', color: 0xd97706, platable: true },
+  cranberry_raw:    { id: 'cranberry_raw', name: '鮮紅蔓越莓', badge: '紅莓果', sprite: 'item_cranberry_raw', color: 0xdc2626, chopTo: 'cranberry_sliced', sliceable: true },
+  cranberry_sliced: { id: 'cranberry_sliced', name: '聖誕紅莓醬', badge: '紅莓醬', sprite: 'item_cranberry_sliced', color: 0xef4444, platable: true, noCookPlatable: true },
+  mash_raw:         { id: 'mash_raw', name: '奶油薯仔料', badge: '生薯仔', sprite: 'item_mash_raw', color: 0xfef3c7, cookIn: 'stove', cookTo: 'mash_cooked', cookTime: 3.8 },
+  mash_cooked:      { id: 'mash_cooked', name: '香滑牛油薯蓉', badge: '牛油薯蓉', sprite: 'item_mash_cooked', color: 0xfde68a, platable: true },
+  cocoa_cup:        { id: 'cocoa_cup', name: '棉花糖熱朱古力', badge: '熱可可', sprite: 'item_cocoa_cup', color: 0x78350f, platable: true },
+
+  // ===== 第 12 關：兩座孤島（左右分工 ＋ 5 艘由上而下漂流小船傳餐） =====
+  coconut_raw:       { id: 'coconut_raw', name: '熱帶青椰子', badge: '青椰子', sprite: 'item_coconut_raw', color: 0x65a30d, chopTo: 'coconut_sliced', sliceable: true },
+  coconut_sliced:    { id: 'coconut_sliced', name: '鮮甜椰肉片', badge: '椰肉片', sprite: 'item_coconut_sliced', color: 0xf8fafc, platable: true, noCookPlatable: true },
+  crab_raw:          { id: 'crab_raw', name: '生猛海藍蟹', badge: '生海蟹', sprite: 'item_crab_raw', color: 0x0284c7, chopTo: 'crab_chop' },
+  crab_chop:         { id: 'crab_chop', name: '切好海蟹件', badge: '蟹件', sprite: 'item_crab_chop', color: 0xf97316, cookIn: 'stove', cookTo: 'crab_cooked', cookTime: 4.0 },
+  crab_cooked:       { id: 'crab_cooked', name: '香烤黃金蟹', badge: '黃金蟹', sprite: 'item_crab_cooked', color: 0xea580c, platable: true },
+  pineapple_raw:     { id: 'pineapple_raw', name: '金鑽熱帶菠蘿', badge: '大菠蘿', sprite: 'item_pineapple_raw', color: 0xeab308, chopTo: 'pineapple_sliced', sliceable: true },
+  pineapple_sliced:  { id: 'pineapple_sliced', name: '多汁菠蘿片', badge: '菠蘿片', sprite: 'item_pineapple_sliced', color: 0xfacc15, platable: true, noCookPlatable: true },
+  island_fish_raw:   { id: 'island_fish_raw', name: '鮮撈海魚', badge: '鮮海魚', sprite: 'item_island_fish_raw', color: 0x64748b, chopTo: 'island_fish_chop', sliceable: true },
+  island_fish_chop:  { id: 'island_fish_chop', name: '鮮魚柳', badge: '生魚柳', sprite: 'item_island_fish_chop', color: 0xfca5a5, cookIn: 'fryer', cookTo: 'island_fish_fried', cookTime: 3.8 },
+  island_fish_fried: { id: 'island_fish_fried', name: '黃金脆炸魚柳', badge: '炸魚柳', sprite: 'item_island_fish_fried', color: 0xf59e0b, platable: true },
+  lime_herb:         { id: 'lime_herb', name: '青檸香草葉', badge: '青檸葉', sprite: 'item_lime_herb', color: 0x22c55e, platable: true }
 };
 
 /**
@@ -741,6 +845,373 @@ window.LEVELS_DATA = [
       '#..#C#..#|#..#C#..#',
       '#.......T|T.......#',
       '#########|#########'
+    ]
+  },
+  {
+    id: 'level8',
+    index: 8,
+    name: '吸血鬼城堡',
+    englishName: 'Dracula Gothic Castle Banquet',
+    badge: 'LEVEL 8',
+    icon: '🧛',
+    hazardSummary: '🦇 吸血鬼蝙蝠突襲偷走食物！（點擊驅趕 +35分）',
+    hazards: ['bat'],
+    equipmentLabels: ['古堡煎鍋', '古堡焗爐', '自動切片機'],
+    starTargets: [360, 740, 1150],
+    duration: 180,
+    theme: {
+      ambientHex: 0xdec8ff,
+      accentCss: '#a855f7',
+      cardBg: 'linear-gradient(135deg, #32124a 0%, #170a24 100%)'
+    },
+    crates: ['blood_tomato_raw', 'garlic_dough_raw', 'bat_berry_raw', 'vamp_steak_raw', 'wine_grape'],
+    recipes: [
+      {
+        id: 'ruby_soup_set',
+        name: '紅寶石蕃茄濃湯',
+        points: 165,
+        coins: 42,
+        timeLimit: 95,
+        sprite: 'item_blood_soup_cooked',
+        ingredients: ['blood_soup_cooked', 'garlic_bread_cooked'],
+        stepSummary: '血蕃茄(切→鍋) + 蒜麵團(切→焗爐)'
+      },
+      {
+        id: 'castle_steak',
+        name: '古堡紅酒菲力扒',
+        points: 185,
+        coins: 48,
+        timeLimit: 100,
+        sprite: 'item_vamp_steak_cooked',
+        ingredients: ['vamp_steak_cooked', 'wine_grape', 'bat_berry_sliced'],
+        stepSummary: '古堡牛(平底鍋) + 紅酒醬 + 夜莓(切)'
+      },
+      {
+        id: 'dracula_banquet',
+        name: '德古拉深夜全餐',
+        points: 240,
+        coins: 60,
+        timeLimit: 115,
+        sprite: 'dish_dracula_banquet',
+        ingredients: ['blood_soup_cooked', 'vamp_steak_cooked', 'garlic_bread_cooked', 'wine_grape'],
+        stepSummary: '紅寶湯 + 菲力扒 + 蒜蓉包 + 紅酒醬'
+      }
+    ],
+    soloMap: [
+      '#S#S#O#O##VD#',
+      '1...........W',
+      '2..#C#.#A#..W',
+      '3...........P',
+      '4..###.###..P',
+      '5...........#',
+      '#...........T',
+      '####C###C####'
+    ],
+    versusMap: [
+      '#S#S#O#V#|#V#O#S#S#',
+      '1.......D|D.......1',
+      '2..#C#..W|W..#C#..2',
+      '3.......P|P.......3',
+      '4..#A#..#|#..#A#..4',
+      '5.......#|#.......5',
+      '#..#C#..#|#..#C#..#',
+      '#.......T|T.......#',
+      '#########|#########'
+    ]
+  },
+  {
+    id: 'level9',
+    index: 9,
+    name: '殭屍中國城',
+    englishName: 'Jiangshi Midnight Chinatown',
+    badge: 'LEVEL 9',
+    icon: '🧟',
+    hazardSummary: '🧟 跳跳殭屍追逐玩家（被咬減速 5s！點擊貼符驅逐 +40分）',
+    hazards: ['zombie'],
+    equipmentLabels: ['竹蒸籠', '炸爐/大火鑊', '自動切片機'],
+    starTargets: [380, 760, 1180],
+    duration: 180,
+    theme: {
+      ambientHex: 0xc9f2ec,
+      accentCss: '#14b8a6',
+      cardBg: 'linear-gradient(135deg, #10383a 0%, #0e1c24 100%)'
+    },
+    crates: ['sticky_raw', 'tofu_raw', 'chili_raw', 'duck_raw', 'herbs_tea'],
+    recipes: [
+      {
+        id: 'spicy_tofu',
+        name: '香辣黃金脆豆腐',
+        points: 160,
+        coins: 40,
+        timeLimit: 95,
+        sprite: 'item_tofu_fried',
+        ingredients: ['tofu_fried', 'chili_sliced'],
+        stepSummary: '白豆腐(切→炸爐) + 辣椒(切)'
+      },
+      {
+        id: 'chinatown_duck',
+        name: '夜市麻辣香酥鴨',
+        points: 190,
+        coins: 48,
+        timeLimit: 100,
+        sprite: 'item_duck_cooked',
+        ingredients: ['duck_cooked', 'chili_sliced', 'herbs_tea'],
+        stepSummary: '生鴨胸(切→鑊) + 辣椒圈 + 八寶涼茶'
+      },
+      {
+        id: 'jiangshi_feast',
+        name: '鎮魂糯米夜市席',
+        points: 235,
+        coins: 60,
+        timeLimit: 115,
+        sprite: 'item_sticky_cooked',
+        ingredients: ['sticky_cooked', 'duck_cooked', 'tofu_fried'],
+        stepSummary: '糯米雞(切→蒸籠) + 香酥鴨 + 脆豆腐'
+      }
+    ],
+    soloMap: [
+      '#M#M#F#K#KVD#',
+      '1...........W',
+      '2..#C#A#....W',
+      '3...........P',
+      '4....#C###..P',
+      '5...........#',
+      '#...........T',
+      '####C###C####'
+    ],
+    versusMap: [
+      '#M#F#K#V#|#V#K#F#M#',
+      '1.......D|D.......1',
+      '2..#C#..W|W..#C#..2',
+      '3.......P|P.......3',
+      '4..#A#..#|#..#A#..4',
+      '5.......#|#.......5',
+      '#..#C#..#|#..#C#..#',
+      '#.......T|T.......#',
+      '#########|#########'
+    ]
+  },
+  {
+    id: 'level10',
+    index: 10,
+    name: '香港大排檔',
+    englishName: 'Hong Kong Neon Street Market',
+    badge: 'LEVEL 10',
+    icon: '🏙️',
+    hazardSummary: '🥋 香港霓虹街景＋李小龍突襲追逐（打暈停 2 秒！點擊過招 +45分）',
+    hazards: ['bruce'],
+    hasHkNeon: true,
+    equipmentLabels: ['港式大火鑊', '菠蘿包焗爐', '雞蛋仔煎盤'],
+    starTargets: [380, 780, 1220],
+    duration: 180,
+    theme: {
+      ambientHex: 0xdfffe8,
+      accentCss: '#10b981',
+      cardBg: 'linear-gradient(135deg, #0d3d33 0%, #1c162b 100%)'
+    },
+    crates: ['fishball_raw', 'egglet_batter', 'pinebun_raw', 'butter_raw', 'hk_milktea'],
+    recipes: [
+      {
+        id: 'hk_curry_fishball',
+        name: '咖哩魚蛋配奶茶',
+        points: 165,
+        coins: 42,
+        timeLimit: 95,
+        sprite: 'dish_hk_fishball_set',
+        ingredients: ['curry_fishball', 'hk_milktea'],
+        stepSummary: '生魚蛋(大火鑊) + 絲襪奶茶'
+      },
+      {
+        id: 'hk_boloyau',
+        name: '冰火菠蘿油',
+        points: 175,
+        coins: 45,
+        timeLimit: 95,
+        sprite: 'dish_hk_boloyau',
+        ingredients: ['pinebun_cooked', 'butter_sliced'],
+        stepSummary: '生菠蘿包(焗爐) + 牛油塊(切)'
+      },
+      {
+        id: 'hk_egglet_set',
+        name: '雞蛋仔下午茶餐',
+        points: 215,
+        coins: 54,
+        timeLimit: 105,
+        sprite: 'dish_hk_egglet_tea',
+        ingredients: ['egglet_cooked', 'butter_sliced', 'hk_milktea'],
+        stepSummary: '蛋仔漿(平底鍋) + 厚牛油 + 絲襪奶茶'
+      }
+    ],
+    soloMap: [
+      '#K#K#O#S#SVD#',
+      '1...........W',
+      '2..#A#.#C#..W',
+      '3...........P',
+      '4..###.###..P',
+      '5...........#',
+      '#...........T',
+      '####C###C####'
+    ],
+    versusMap: [
+      '#K#O#S#V#|#V#S#O#K#',
+      '1.......D|D.......1',
+      '2..#A#..W|W..#A#..2',
+      '3.......P|P.......3',
+      '4..#C#..#|#..#C#..4',
+      '5.......#|#.......5',
+      '#..#C#..#|#..#C#..#',
+      '#.......T|T.......#',
+      '#########|#########'
+    ]
+  },
+  {
+    id: 'level11',
+    index: 11,
+    name: '聖誕雪地',
+    englishName: 'Santa Snowy Wonderland',
+    badge: 'LEVEL 11',
+    icon: '🎅',
+    hazardSummary: '🎅 聖誕老人驚喜空降送「已備好食材」＋ 冰雪滑道 (+35% 移速)',
+    hazards: ['santa'],
+    equipmentLabels: ['火雞焗爐', '薯蓉煎鍋', '聖誕禮物空投'],
+    starTargets: [400, 800, 1260],
+    duration: 180,
+    theme: {
+      ambientHex: 0xeaf6ff,
+      accentCss: '#ef4444',
+      cardBg: 'linear-gradient(135deg, #4f141e 0%, #123347 100%)'
+    },
+    crates: ['turkey_raw', 'ginger_raw', 'cranberry_raw', 'mash_raw', 'cocoa_cup'],
+    recipes: [
+      {
+        id: 'xmas_ginger_cocoa',
+        name: '薑餅人熱可可組',
+        points: 165,
+        coins: 42,
+        timeLimit: 95,
+        sprite: 'item_ginger_cooked',
+        ingredients: ['ginger_cooked', 'cocoa_cup'],
+        stepSummary: '薑餅團(切→焗爐) + 熱可可'
+      },
+      {
+        id: 'xmas_turkey_plate',
+        name: '烤火雞配紅莓薯蓉',
+        points: 205,
+        coins: 52,
+        timeLimit: 105,
+        sprite: 'item_turkey_cooked',
+        ingredients: ['turkey_cooked', 'cranberry_sliced', 'mash_cooked'],
+        stepSummary: '生火雞(切→焗爐) + 紅莓(切) + 薯蓉(鍋)'
+      },
+      {
+        id: 'xmas_grand_feast',
+        name: '聖誕平安夜大餐',
+        points: 255,
+        coins: 65,
+        timeLimit: 115,
+        sprite: 'dish_xmas_feast',
+        ingredients: ['turkey_cooked', 'ginger_cooked', 'cranberry_sliced', 'cocoa_cup'],
+        stepSummary: '烤火雞 + 薑餅人 + 紅莓醬 + 熱可可'
+      }
+    ],
+    soloMap: [
+      '#O#O#S#S##VD#',
+      '1IIIIIIIIIIIW',
+      '2..#C#.#A#..W',
+      '3...........P',
+      '4..#C#.#A#..P',
+      '5IIIIIIIIIII#',
+      '#...........T',
+      '#############'
+    ],
+    versusMap: [
+      '#O#O#S#V#|#V#S#O#O#',
+      '1IIIIIIID|DIIIIIII1',
+      '2..#C#..W|W..#C#..2',
+      '3.......P|P.......3',
+      '4..#A#..#|#..#A#..4',
+      '5IIIIIII#|#IIIIIII5',
+      '#..#C#..#|#..#C#..#',
+      '#.......T|T.......#',
+      '#########|#########'
+    ]
+  },
+  {
+    id: 'level12',
+    index: 12,
+    name: '兩座孤島',
+    englishName: 'Twin Islands River Co-op',
+    badge: 'LEVEL 12',
+    icon: '🏝️',
+    hazardSummary: '🚣 左右孤島分工協力！中間河流 5 艘小船由上而下漂流傳菜送餐！',
+    hazards: [],
+    isTwinIslands: true,
+    riverColsSolo: [6],
+    riverColsVersus: [4, 14],
+    boatCount: 5,
+    equipmentLabels: ['左島備料切菜', '5艘漂流小船', '右島烹調出餐'],
+    starTargets: [360, 720, 1120],
+    duration: 180,
+    theme: {
+      ambientHex: 0xfff0d4,
+      accentCss: '#06b6d4',
+      cardBg: 'linear-gradient(135deg, #0d4354 0%, #3b2d14 100%)'
+    },
+    crates: ['coconut_raw', 'crab_raw', 'pineapple_raw', 'island_fish_raw', 'lime_herb'],
+    recipes: [
+      {
+        id: 'island_fried_fish',
+        name: '孤島脆炸海魚柳',
+        points: 170,
+        coins: 44,
+        timeLimit: 110,
+        sprite: 'item_island_fish_fried',
+        ingredients: ['island_fish_fried', 'lime_herb'],
+        stepSummary: '左島切魚+青檸放小船 ➔ 右島炸魚裝碟出餐'
+      },
+      {
+        id: 'island_crab_plate',
+        name: '香烤菠蘿黃金蟹',
+        points: 205,
+        coins: 52,
+        timeLimit: 120,
+        sprite: 'item_crab_cooked',
+        ingredients: ['crab_cooked', 'pineapple_sliced', 'lime_herb'],
+        stepSummary: '左島切蟹+菠蘿+青檸放船 ➔ 右島烤蟹組裝'
+      },
+      {
+        id: 'island_royal_feast',
+        name: '雙島海皇椰香盛宴',
+        points: 260,
+        coins: 68,
+        timeLimit: 130,
+        sprite: 'dish_island_feast',
+        ingredients: ['crab_cooked', 'island_fish_fried', 'coconut_sliced', 'pineapple_sliced'],
+        stepSummary: '左島備齊蟹/魚/椰/菠蘿上船 ➔ 右島烹調合餐'
+      }
+    ],
+    // 兩座完全隔河孤島：左島(0..5)備料切菜、中河(col 6) 5艘小船由上而下流動、右島(7..12)烹調/碟子/洗碗/出餐！
+    soloMap: [
+      '##C#A#~S#FVD#',
+      '1.....~.....W',
+      '2..#..~..#..W',
+      '3.....~.....P',
+      '4..C..~..S..P',
+      '5.....~.....#',
+      '#.....~.....T',
+      '###T##~######'
+    ],
+    // 2v2 雙孤島對戰：紅隊(col 4 河道) vs 藍隊(col 14 河道)，每隊 2 人分守左右島！
+    versusMap: [
+      '#C#A~SVD#|#DVS~A#C#',
+      '1...~...W|W...~...1',
+      '2...~...P|P...~...2',
+      '3.C.~.F.P|P.F.~.C.3',
+      '4...~...#|#...~...4',
+      '5...~...#|#...~...5',
+      '#...~...T|T...~...#',
+      '#T..~...#|#...~..T#',
+      '####~####|####~####'
     ]
   }
 ];
