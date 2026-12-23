@@ -29,6 +29,7 @@ class MultiplayerManager {
     this.simulating = false;
     this._resuming = false;
     this.isHost = true;
+    this._pinnedHostId = '';
     this.roster = {};
     this.scene = null;
     this.lastMoveBroadcast = 0;
@@ -249,14 +250,24 @@ class MultiplayerManager {
     (this._probeReplies || []).forEach(function (reply) {
       if (reply && reply.playerId && !poolSource[reply.playerId]) poolSource[reply.playerId] = reply;
     });
-    if (!poolSource[this.playerId]) {
-      poolSource[this.playerId] = {
-        id: this.playerId,
-        joinedAt: this.joinedAt,
-        phase: this.phase,
-        simulating: this.simulating
-      };
+    // 永遠以本機最新狀態覆寫自己，避免 Presence 還沒回傳前把已開局的房主誤判回 lobby！
+    poolSource[this.playerId] = Object.assign({}, poolSource[this.playerId] || {}, {
+      id: this.playerId,
+      joinedAt: this.joinedAt,
+      phase: this.phase,
+      simulating: this.simulating
+    });
+
+    if (this.phase === 'playing' && this._pinnedHostId && poolSource[this._pinnedHostId]) {
+      this.isHost = this._pinnedHostId === this.playerId;
+      if (this.isHost && !this.simulating && !this._resuming) {
+        this.simulating = true;
+        this._saveSession();
+        Promise.resolve().then(function () { self.trackPresence(); });
+      }
+      return;
     }
+
     var entries = Object.keys(poolSource).map(function (id) {
       return { id: id, meta: poolSource[id] };
     });
@@ -280,7 +291,6 @@ class MultiplayerManager {
     if (this.isHost && this.phase === 'playing' && !this.simulating && !this._resuming) {
       this.simulating = true;
       this._saveSession();
-      var self = this;
       Promise.resolve().then(function () { self.trackPresence(); });
     }
   }
@@ -336,6 +346,7 @@ class MultiplayerManager {
     } else if (event === 'MATCH_ENDED') {
       this.phase = 'lobby';
       this.simulating = false;
+      this._pinnedHostId = '';
       this._saveSession();
       this.trackPresence();
       if (this.onMatchEnded) this.onMatchEnded(payload);
@@ -564,7 +575,8 @@ class MultiplayerManager {
 
   _enforceCaps() {
     if (!this._sessionLive || this._closing || this._kicking || this._resuming || this.phase === 'playing') return;
-    var decision = window.OP64_NET.evaluateJoin(this.roster, this.playerId, this.team, this.playMode, { resuming: false });
+    // 已在房間大廳就座的成員只需檢查人數／隊伍上限，不可因房主剛按下「開始對局」就被踢出房間！
+    var decision = window.OP64_NET.evaluateJoin(this.roster, this.playerId, this.team, this.playMode, { resuming: true });
     if (decision.ok) return;
     this._kicking = true;
     this.pendingNotice = decision.reason;
@@ -805,10 +817,16 @@ class MultiplayerManager {
     } catch (err) { /* 下一次 presence 會再送 */ }
   }
 
-  markMatchStarted(levelId, playMode) {
+  markMatchStarted(levelId, playMode, opts) {
     this.phase = 'playing';
     this.levelId = levelId || this.levelId;
     if (playMode === 'coop' || playMode === '2v2') this.playMode = playMode;
+    if (opts && opts.hostId) {
+      this._pinnedHostId = opts.hostId;
+      this.isHost = opts.hostId === this.playerId;
+    } else if (this.isHost) {
+      this._pinnedHostId = this.playerId;
+    }
     this.simulating = !!this.isHost && !this._resuming;
     this.resetPeerTimers();
     this._saveSession();
@@ -825,6 +843,7 @@ class MultiplayerManager {
     var playerId = this.playerId;
     this.phase = 'lobby';
     this.simulating = false;
+    this._pinnedHostId = '';
     this._saveSession();
     this._send('PLAYER_TO_LOBBY', { playerId: playerId, nickname: nickname });
     this.trackPresence();
@@ -882,6 +901,7 @@ class MultiplayerManager {
       boatId: boatId,
       riverCol: extra.riverCol,
       bankRow: extra.bankRow,
+      actionKind: extra.actionKind || 'boat_interact',
       reqSeq: extra.reqSeq || 0
     });
   }
@@ -894,13 +914,14 @@ class MultiplayerManager {
 
   broadcastStartMatch(config) {
     if (!this.connected || !this.channel) return;
-    this._send('START_MATCH', config || {});
+    this._send('START_MATCH', Object.assign({ hostId: this.playerId }, config || {}));
   }
 
   broadcastMatchEnded(resultPayload) {
     if (!this.connected || !this.channel) return;
     this.phase = 'lobby';
     this.simulating = false;
+    this._pinnedHostId = '';
     this._saveSession();
     this._send('MATCH_ENDED', resultPayload || {});
     this.trackPresence();
@@ -963,6 +984,7 @@ class MultiplayerManager {
     this.roomCode = '';
     this.phase = 'lobby';
     this.simulating = false;
+    this._pinnedHostId = '';
     this.roster = {};
     this.isHost = true;
     if (this.onReconnectStatus) this.onReconnectStatus({ state: 'failed', wasPlaying: wasPlaying });
@@ -983,6 +1005,7 @@ class MultiplayerManager {
     this.phase = 'lobby';
     this.simulating = false;
     this.isHost = true;
+    this._pinnedHostId = '';
     this.roster = {};
     this._closing = false;
     if (this.onStatusChanged) this.onStatusChanged(false);

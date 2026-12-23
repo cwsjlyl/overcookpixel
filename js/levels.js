@@ -1148,7 +1148,7 @@ window.LEVELS_DATA = [
     isTwinIslands: true,
     riverColsSolo: [6],
     riverColsVersus: [4, 14],
-    boatCount: 5,
+    boatCount: 6,
     equipmentLabels: ['左島備料切菜', '5艘漂流小船', '右島烹調出餐'],
     starTargets: [360, 720, 1120],
     duration: 180,

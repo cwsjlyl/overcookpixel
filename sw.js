@@ -2,7 +2,7 @@
  * OVERPIXEL! 64 — PWA Service Worker (啟用 Android Chrome「安裝應用程式」與快取加速)
  * 採 Network-First 策略：確保連線時總是拿到最新遊戲與 Supabase 課堂設定，離線時自動回退快取！
  */
-const CACHE_NAME = 'overpixel64-pwa-v6';
+const CACHE_NAME = 'overpixel64-pwa-v7';
 const CORE_ASSETS = [
   './',
   './index.html',
