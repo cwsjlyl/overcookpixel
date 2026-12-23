@@ -862,23 +862,27 @@ class MultiplayerManager {
     this._send('MOVE_TARGET', Object.assign({ playerId: this.playerId }, payload || {}));
   }
 
-  sendStationRequest(stationIdx, heldItem, actionKind) {
+  sendStationRequest(stationIdx, heldItem, actionKind, reqSeq) {
     if (!this.connected || !this.channel) return;
     this._send('STATION_ACTION_REQ', {
       playerId: this.playerId,
       team: this.team,
       stationIdx: stationIdx,
-      heldItem: heldItem,
-      actionKind: actionKind || 'interact'
+      actionKind: actionKind || 'interact',
+      reqSeq: reqSeq || 0
     });
   }
 
-  sendBoatRequest(boatId, heldItem) {
+  sendBoatRequest(boatId, opts) {
     if (!this.connected || !this.channel) return;
+    var extra = (opts && typeof opts === 'object' && !opts.kind) ? opts : {};
     this._send('BOAT_ACTION_REQ', {
       playerId: this.playerId,
+      team: this.team,
       boatId: boatId,
-      heldItem: heldItem
+      riverCol: extra.riverCol,
+      bankRow: extra.bankRow,
+      reqSeq: extra.reqSeq || 0
     });
   }
 

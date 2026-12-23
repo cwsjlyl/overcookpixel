@@ -273,7 +273,7 @@ window.ITEMS_META = {
   wine_grape:          { id: 'wine_grape', name: '紅酒秘製醬', badge: '紅酒醬', sprite: 'item_wine_grape', color: 0x881337, platable: true },
 
   // ===== 第 9 關：殭屍中國城（跳跳殭屍追逐咬人減速） =====
-  sticky_raw:      { id: 'sticky_raw', name: '生糯米雞料', badge: '糯米料', sprite: 'item_sticky_raw', color: 0x4d7c0f, chopTo: 'sticky_prep' },
+  sticky_raw:      { id: 'sticky_raw', name: '生糯米雞料', badge: '糯米料', sprite: 'item_sticky_raw', color: 0x4d7c0f, chopTo: 'sticky_prep', sliceable: true },
   sticky_prep:     { id: 'sticky_prep', name: '包好糯米雞', badge: '生糯雞', sprite: 'item_sticky_prep', color: 0x65a30d, cookIn: 'steamer', cookTo: 'sticky_cooked', cookTime: 4.2 },
   sticky_cooked:   { id: 'sticky_cooked', name: '鎮魂荷葉糯米雞', badge: '糯米雞', sprite: 'item_sticky_cooked', color: 0xd97706, platable: true },
   tofu_raw:        { id: 'tofu_raw', name: '白玉老豆腐', badge: '白豆腐', sprite: 'item_tofu_raw', color: 0xfefce8, chopTo: 'tofu_chop', sliceable: true },
@@ -1336,7 +1336,12 @@ window.RecipeLogic = {
       if (m.cookIn === 'rice_cooker') return `${m.badge} ➔ 🍚 電飯煲`;
       if (m.cookIn === 'wok') return `${m.badge} ➔ 🥘 大火鑊`;
       if (m.cookIn === 'oven') return `${m.badge} ➔ 🔥 焗爐`;
+      if (m.cookIn === 'steamer') return `${m.badge} ➔ ♨️ 竹蒸籠`;
+      if (m.pizzaBase || m.pizzaTopping) return `${m.badge} ➔ 🍕 組生薄餅`;
       if (m.dimsumBase) return `${m.badge} ➔ ➕叉燒/蝦仁`;
+      if (m.dimsumFilling && levelData?.id === 'level4') {
+        return m.id === 'char_siu_diced' ? `${m.badge} ➔ 🥟 包叉燒包 / 🍽️ 炒飯` : `${m.badge} ➔ 🥟 包燒賣`;
+      }
       return `${m.badge} ➔ 🍽️ 裝碟`;
     }
     if (itemObj.kind === 'plate') {

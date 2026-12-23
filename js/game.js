@@ -244,6 +244,13 @@ class KitchenScene extends Phaser.Scene {
     this._lastBubbleKey = '';
     this.hudSyncAccum = 0;
     this.guidePulseAccum = 0;
+    this.localReqSeq = 0;
+    this.pendingReqUntil = 0;
+    this.pendingReqStationIdx = null;
+    this.pendingReqBoatId = null;
+    this.ackSeqByPlayer = {};
+    this.lastCratePickupAt = 0;
+    this.lastCratePickupIdx = -1;
 
     const rawRows = playMode === '2v2' ? this.levelData.versusMap : this.levelData.soloMap;
     this.gridH = rawRows.length;
@@ -412,6 +419,7 @@ class KitchenScene extends Phaser.Scene {
 
     if (startImmediately) {
       this.matchActive = true;
+      window.SFX?.startBgm?.(this.levelData.id);
       if (!resumeSnap) {
         for (let i = 0; i < 3; i++) this.spawnOrder(i === 2 && this.isDailyChallenge);
       }
@@ -598,6 +606,7 @@ class KitchenScene extends Phaser.Scene {
         pendingStation: null,
         pendingHazard: null,
         pendingBoat: null,
+        pendingBoatDock: null,
         activeAction: null,
         held: null,
         baseSpeed: 315 * (charData.mods.speed || 1),
@@ -802,11 +811,16 @@ class KitchenScene extends Phaser.Scene {
   }
 
   // ==================== 兩座孤島：河流漂流小船系統（由上而下流動 5 艘船，雙邊協力傳菜！） ====================
-  spawnRiverBoats() {
-    this.riverBoats = [];
-    const cols = this.playMode === '2v2'
+  getRiverCols() {
+    if (!this.levelData || !this.levelData.isTwinIslands) return [];
+    return this.playMode === '2v2'
       ? (this.levelData.riverColsVersus || [4, 14])
       : (this.levelData.riverColsSolo || [6]);
+  }
+
+  spawnRiverBoats() {
+    this.riverBoats = [];
+    const cols = this.getRiverCols();
     const perRiver = this.playMode === '2v2' ? 4 : (this.levelData.boatCount || 5);
     const worldH = this.gridH * TILE_PX;
     const spacing = worldH / perRiver;
@@ -816,6 +830,8 @@ class KitchenScene extends Phaser.Scene {
       const bx = col * TILE_PX + TILE_PX / 2;
       for (let i = 0; i < perRiver; i++) {
         const by = i * spacing + TILE_PX * 0.5;
+        const ring = this.add.ellipse(bx, by + 2, 62, 74, 0x34d399, 0.10)
+          .setStrokeStyle(3, 0x34d399, 0.7).setDepth(12).setVisible(false);
         const sprite = this.add.image(bx, by, this.textures.exists('prop_river_boat') ? 'prop_river_boat' : 'st_counter')
           .setDisplaySize(58, 72).setDepth(13);
         const itemImg = this.add.image(bx, by - 4, 'item_plate_clean')
@@ -829,8 +845,9 @@ class KitchenScene extends Phaser.Scene {
           col,
           x: bx,
           y: by,
-          speed: 44,
+          speed: 32,
           item: null,
+          ring,
           sprite,
           itemImg,
           badgeTxt
@@ -862,57 +879,148 @@ class KitchenScene extends Phaser.Scene {
     if (!this.riverBoats || !this.riverBoats.length) return;
     const worldH = this.gridH * TILE_PX;
     const hasCaptain = this.chefs.some((c) => c.charData?.mods?.boatReach);
-    const speedMult = hasCaptain ? 1.2 : 1.0;
+    const speedMult = hasCaptain ? 1.12 : 1.0;
+    const localHeld = this.localChef ? this.localChef.held : null;
+    const RL = window.RecipeLogic;
+    const now = performance.now();
+    const pulse = 0.55 + Math.sin(now * 0.007) * 0.3;
 
     for (const b of this.riverBoats) {
-      if (window.NET.isHost || !window.NET.connected) {
-        b.y += b.speed * speedMult * dt;
-        if (b.y > worldH + TILE_PX * 0.45) b.y = -TILE_PX * 0.45;
-      }
-      const sway = Math.sin(performance.now() * 0.004 + b.id * 1.3) * 2;
+      // 雙端平滑漂流（Host 為主裁決，Guest 同步微調，不再出現 0.45s 頓挫跳動！）
+      b.y += b.speed * speedMult * dt;
+      if (b.y > worldH + TILE_PX * 0.45) b.y = -TILE_PX * 0.45;
+
+      const sway = Math.sin(now * 0.004 + b.id * 1.3) * 2;
       b.sprite.setPosition(b.x + sway, b.y);
       b.itemImg.setPosition(b.x + sway, b.y - 4);
       b.badgeTxt.setPosition(b.x + sway, b.y + 24);
+      if (b.ring) {
+        b.ring.setPosition(b.x + sway, b.y + 2);
+        const onScreen = b.y > TILE_PX * 0.25 && b.y < worldH - TILE_PX * 0.25;
+        if (!onScreen) {
+          b.ring.setVisible(false);
+        } else if (localHeld && !b.item) {
+          b.ring.setFillStyle(0x34d399, 0.14).setStrokeStyle(3, 0x34d399, pulse).setVisible(true);
+        } else if (!localHeld && b.item) {
+          b.ring.setFillStyle(0xfacc15, 0.18).setStrokeStyle(3.5, 0xfde047, pulse).setVisible(true);
+        } else if (localHeld && localHeld.kind === 'plate' && b.item?.kind === 'item' && RL.canAddToPlate(localHeld, b.item, this.levelData)) {
+          b.ring.setFillStyle(0x38bdf8, 0.18).setStrokeStyle(3.5, 0x7dd3fc, pulse).setVisible(true);
+        } else {
+          b.ring.setVisible(false);
+        }
+      }
     }
   }
 
-  interactWithBoat(chef, boat) {
+  canTransferWithBoat(chef, boat) {
     if (!chef || !boat) return false;
     const RL = window.RecipeLogic;
-    if (!window.NET.isHost && window.NET.connected && chef.isLocal) {
-      window.NET.sendBoatRequest(boat.id, chef.held);
+    const held = chef.held;
+    if (held && !boat.item) return true;
+    if (!held && boat.item) return true;
+    if (held && held.kind === 'plate' && boat.item?.kind === 'item' && RL.canAddToPlate(held, boat.item, this.levelData)) {
       return true;
     }
-    const reachDist = chef.charData?.mods?.boatReach ? TILE_PX * 2.4 : TILE_PX * 1.75;
-    if (Math.hypot(chef.x - boat.x, chef.y - boat.y) > reachDist) {
-      if (chef.isLocal) this.showFloatingToast(boat.x, boat.y, '小船漂遠了，再點一次靠近！', '#7dd3fc');
-      return false;
+    return false;
+  }
+
+  findBestTransferBoat(chef, riverCol, preferredBoatId = null, maxDist = null, refY = null) {
+    if (!this.riverBoats || !this.riverBoats.length) return null;
+    const limit = maxDist || (chef.charData?.mods?.boatReach ? TILE_PX * 2.85 : TILE_PX * 2.35);
+    const cy = refY !== null ? refY : chef.y;
+    const sameRiver = this.riverBoats.filter((b) => riverCol === null || riverCol === undefined || b.col === riverCol);
+    const matches = sameRiver.filter((b) => this.canTransferWithBoat(chef, b) && Math.abs(b.y - cy) <= limit);
+    if (!matches.length) return null;
+    if (preferredBoatId) {
+      const pref = matches.find((b) => b.id === preferredBoatId);
+      if (pref) return pref;
     }
+    matches.sort((a, b) => Math.abs(a.y - cy) - Math.abs(b.y - cy));
+    return matches[0];
+  }
+
+  tryTransferAtRiverbank(chef, preferredBoatId = null, riverCol = null) {
+    if (!chef || !this.riverBoats || !this.riverBoats.length) return false;
+    const cols = this.getRiverCols();
+    const cx = Math.floor(chef.x / TILE_PX);
+    const col = riverCol !== null ? riverCol : cols.find((c) => Math.abs(cx - c) <= 1);
+    if (col === undefined || col === null) return false;
+    if (Math.abs(cx - col) > 1) return false;
+    const boat = this.findBestTransferBoat(chef, col, preferredBoatId);
+    if (!boat) return false;
+    return this.interactWithBoat(chef, boat, { bankRow: Math.floor(chef.y / TILE_PX) });
+  }
+
+  applyBoatTransferLocal(chef, boat) {
+    const RL = window.RecipeLogic;
     const held = chef.held;
-    let changed = false;
     if (held && !boat.item) {
       boat.item = RL.cloneItem(held);
       chef.held = null;
       window.SFX.boatSplash();
-      if (chef.isLocal) this.showFloatingToast(boat.x, boat.y, '🚣 已放上小船傳送至對岸！', '#7dd3fc');
-      changed = true;
-    } else if (!held && boat.item) {
+      if (chef.isLocal) this.showFloatingToast(boat.x, boat.y, '🚣 已放上小船傳送！', '#7dd3fc');
+      return true;
+    }
+    if (!held && boat.item) {
       chef.held = RL.cloneItem(boat.item);
       boat.item = null;
       window.SFX.pickup();
-      changed = true;
-    } else if (held && held.kind === 'plate' && boat.item?.kind === 'item' && RL.canAddToPlate(held, boat.item, this.levelData)) {
+      if (chef.isLocal) this.showFloatingToast(boat.x, boat.y, '🙌 已從小船接起食材！', '#fde047');
+      return true;
+    }
+    if (held && held.kind === 'plate' && boat.item?.kind === 'item' && RL.canAddToPlate(held, boat.item, this.levelData)) {
       held.ingredients.push(boat.item.id);
       boat.item = null;
       window.SFX.pickup();
       this.spawnSparkles(boat.x, boat.y, 0xfde047, 8);
-      changed = true;
-    } else if (held && boat.item) {
-      if (chef.isLocal) this.showActionError(boat.x, boat.y, '這艘小船已經載有食材，請放別艘空船或空手拿取！');
+      return true;
+    }
+    return false;
+  }
+
+  interactWithBoat(chef, boat, opts = {}) {
+    if (!chef || !boat) return false;
+    const bankRow = opts.bankRow !== undefined ? opts.bankRow : Math.floor(chef.y / TILE_PX);
+
+    if (!window.NET.isHost && window.NET.connected && chef.isLocal) {
+      const reachDist = chef.charData?.mods?.boatReach ? TILE_PX * 2.85 : TILE_PX * 2.35;
+      if (Math.abs(chef.y - boat.y) > reachDist) return false;
+      this.localReqSeq = (this.localReqSeq || 0) + 1;
+      const reqSeq = this.localReqSeq;
+      window.NET.sendBoatRequest(boat.id, { riverCol: boat.col, bankRow, reqSeq });
+      // 樂觀更新（附序號鎖定 750ms），避免手機連線延遲造成食材看似沒放上或重複點擊！
+      if (this.applyBoatTransferLocal(chef, boat)) {
+        this.pendingReqUntil = performance.now() + 750;
+        this.pendingReqStationIdx = null;
+        this.pendingReqBoatId = boat.id;
+        this.refreshBoatVisual(boat);
+        this.renderChefHeld(chef);
+        this.syncHudUI();
+      }
+      return true;
+    }
+
+    const reachDist = opts.fromRemote
+      ? TILE_PX * 3.8
+      : (chef.charData?.mods?.boatReach ? TILE_PX * 2.85 : TILE_PX * 2.35);
+    const refY = opts.fromRemote && opts.bankRow !== undefined
+      ? (opts.bankRow * TILE_PX + TILE_PX / 2)
+      : chef.y;
+    const withinChef = Math.abs(chef.y - boat.y) <= reachDist && Math.abs(chef.x - boat.x) <= TILE_PX * (opts.fromRemote ? 4.5 : 2.35);
+    const withinBank = opts.fromRemote && Math.abs(refY - boat.y) <= reachDist;
+    if (!withinChef && !withinBank) {
+      if (chef.isLocal) this.showFloatingToast(boat.x, boat.y, '🚣 等下一艘小船靠近...', '#7dd3fc');
+      return false;
+    }
+
+    const changed = this.applyBoatTransferLocal(chef, boat);
+    if (!changed && chef.isLocal && chef.held && boat.item) {
+      this.showActionError(boat.x, boat.y, '這艘小船已經載有食材，請放別艘空船或空手拿取！');
     }
     if (changed) {
       this.refreshBoatVisual(boat);
       this.renderChefHeld(chef);
+      this.syncHudUI();
       if (window.NET.connected && window.NET.isHost) this.broadcastAuthoritativeState();
     }
     return changed;
@@ -920,11 +1028,27 @@ class KitchenScene extends Phaser.Scene {
 
   handleHostBoatRequest(payload) {
     if (!payload) return;
-    const rc = this.remoteChefs.get(payload.playerId);
-    const boat = this.riverBoats.find((b) => b.id === payload.boatId);
-    if (!rc || !boat) return;
-    if (payload.heldItem !== undefined) rc.held = payload.heldItem;
-    this.interactWithBoat(rc, boat);
+    const rc = this.resolveRemoteChef(payload.playerId, payload.team);
+    if (!rc) return;
+    if (payload.reqSeq) {
+      this.ackSeqByPlayer[payload.playerId] = Math.max(this.ackSeqByPlayer[payload.playerId] || 0, payload.reqSeq);
+    }
+    const reqBoat = this.riverBoats.find((b) => b.id === payload.boatId);
+    const riverCol = payload.riverCol !== undefined ? payload.riverCol : (reqBoat ? reqBoat.col : null);
+    const refY = payload.bankRow !== undefined ? (payload.bankRow * TILE_PX + TILE_PX / 2) : rc.y;
+    // 永不用過期的 payload.heldItem 覆寫房主權威的 rc.held！若指定小船已漂走或被佔用，自動配對同河道最近符合條件的船！
+    let targetBoat = (reqBoat && this.canTransferWithBoat(rc, reqBoat) && Math.abs(reqBoat.y - refY) <= TILE_PX * 3.8)
+      ? reqBoat
+      : this.findBestTransferBoat(rc, riverCol, payload.boatId, TILE_PX * 3.8, refY);
+    if (!targetBoat) {
+      targetBoat = this.findBestTransferBoat(rc, riverCol, payload.boatId, TILE_PX * 5.2, refY);
+    }
+    if (targetBoat) {
+      const ok = this.interactWithBoat(rc, targetBoat, { fromRemote: true, bankRow: payload.bankRow });
+      if (!ok) this.broadcastAuthoritativeState();
+    } else {
+      this.broadcastAuthoritativeState();
+    }
   }
 
   // ==================== 觸控點擊互動（含危機處理、李小龍/殭屍/蝙蝠、以及兩座孤島小船） ====================
@@ -948,31 +1072,63 @@ class KitchenScene extends Phaser.Scene {
     window.SFX.tap();
     this.spawnTapRipple(gx * TILE_PX + TILE_PX / 2, gy * TILE_PX + TILE_PX / 2);
 
-    // 優先檢查是否點擊到「兩座孤島漂流小船」！
+    // 優先檢查是否點擊到「兩座孤島漂流小船」或「河道任一格」（自動預測攔截點＋靠岸自動等船傳菜！）
     if (this.riverBoats && this.riverBoats.length) {
-      const tappedBoat = this.riverBoats.find((b) => Math.hypot(b.x - worldX, b.y - worldY) <= 52);
-      if (tappedBoat) {
+      const riverCols = this.getRiverCols();
+      const tappedBoat = this.riverBoats.find((b) => Math.hypot(b.x - worldX, b.y - worldY) <= 58);
+      const tappedRiverCol = tappedBoat ? tappedBoat.col : (riverCols.includes(gx) ? gx : null);
+      if (tappedRiverCol !== null) {
         this.interruptChefAction(chef);
         this.clearStationHighlight();
-        const bankCol = chef.x < tappedBoat.x ? tappedBoat.col - 1 : tappedBoat.col + 1;
-        const targetRow = Phaser.Math.Clamp(Math.floor(tappedBoat.y / TILE_PX), 1, this.gridH - 2);
+        const bankCol = chef.x < (tappedRiverCol * TILE_PX + TILE_PX / 2) ? tappedRiverCol - 1 : tappedRiverCol + 1;
         const cx = Math.floor(chef.x / TILE_PX);
         const cy = Math.floor(chef.y / TILE_PX);
-        if (Math.abs(cx - tappedBoat.col) <= 1 && Math.abs(cy - targetRow) <= (chef.charData?.mods?.boatReach ? 2 : 1)) {
+
+        let targetRow = Phaser.Math.Clamp(gy, 1, this.gridH - 2);
+        let preferredBoatId = tappedBoat ? tappedBoat.id : null;
+        if (tappedBoat) {
+          const estSteps = Math.abs(cx - bankCol) + Math.abs(cy - Math.floor(tappedBoat.y / TILE_PX));
+          const estTime = (estSteps * TILE_PX) / Math.max(180, chef.baseSpeed || 315);
+          const predY = tappedBoat.y + tappedBoat.speed * estTime;
+          targetRow = Phaser.Math.Clamp(Math.floor(predY / TILE_PX), 1, this.gridH - 2);
+        } else {
+          const bestNear = this.findBestTransferBoat(chef, tappedRiverCol, null, TILE_PX * 3.5, worldY);
+          if (bestNear) preferredBoatId = bestNear.id;
+        }
+
+        if (!this.isWalkable(bankCol, targetRow)) {
+          for (let d = 1; d < this.gridH; d++) {
+            if (this.isWalkable(bankCol, targetRow + d)) { targetRow += d; break; }
+            if (this.isWalkable(bankCol, targetRow - d)) { targetRow -= d; break; }
+          }
+        }
+
+        if (cx === bankCol && Math.abs(cy - targetRow) <= 1) {
           chef.path = [];
           chef.pendingBoat = null;
           this.clearPathDots();
-          this.interactWithBoat(chef, tappedBoat);
+          if (!this.tryTransferAtRiverbank(chef, preferredBoatId, tappedRiverCol)) {
+            chef.pendingBoatDock = { riverCol: tappedRiverCol, preferredBoatId, waitTimer: 3.5 };
+            this.showFloatingToast(chef.x, chef.y - 34, '🚣 等小船靠近自動傳菜...', '#7dd3fc');
+          } else {
+            chef.pendingBoatDock = null;
+          }
         } else {
           const path = this.findPathAStar(cx, cy, bankCol, targetRow, chef.team);
           if (path) {
             chef.path = path;
             chef.pendingStation = null;
             chef.pendingHazard = null;
-            chef.pendingBoat = tappedBoat;
+            chef.pendingBoat = null;
+            chef.pendingBoatDock = { riverCol: tappedRiverCol, preferredBoatId, waitTimer: 3.5 };
             this.drawPathDots(path);
+            window.NET.sendMoveTarget({
+              targetTileX: bankCol,
+              targetTileY: targetRow,
+              x: chef.x, y: chef.y, facing: chef.facing
+            }, true);
           } else {
-            this.showActionError(tappedBoat.x, tappedBoat.y, '請靠近自己這一側的河岸再點小船！');
+            this.showActionError(worldX, worldY, '請點擊自己這一側河岸旁的小船！');
           }
         }
         return;
@@ -985,6 +1141,7 @@ class KitchenScene extends Phaser.Scene {
       this.interruptChefAction(chef);
       this.clearStationHighlight();
       chef.pendingBoat = null;
+      chef.pendingBoatDock = null;
       const nav = this.findBestAdjacentPath(chef, Math.floor(tappedHazard.x / TILE_PX), Math.floor(tappedHazard.y / TILE_PX));
       if (nav) {
         if (nav.adjacent) {
@@ -998,6 +1155,11 @@ class KitchenScene extends Phaser.Scene {
           chef.pendingStation = null;
           chef.pendingHazard = tappedHazard;
           this.drawPathDots(nav.path);
+          window.NET.sendMoveTarget({
+            targetTileX: nav.targetTile.gx,
+            targetTileY: nav.targetTile.gy,
+            x: chef.x, y: chef.y, facing: chef.facing
+          }, true);
         }
       }
       return;
@@ -1010,6 +1172,8 @@ class KitchenScene extends Phaser.Scene {
         this.interruptChefAction(chef);
       }
       chef.pendingHazard = null;
+      chef.pendingBoat = null;
+      chef.pendingBoatDock = null;
       this.selectStationHighlight(st);
 
       const nav = this.findBestAdjacentPath(chef, st.gx, st.gy);
@@ -1031,7 +1195,7 @@ class KitchenScene extends Phaser.Scene {
         window.NET.sendMoveTarget({
           targetTileX: nav.targetTile.gx,
           targetTileY: nav.targetTile.gy,
-          x: chef.x, y: chef.y, facing: chef.facing, heldItem: chef.held
+          x: chef.x, y: chef.y, facing: chef.facing
         }, true);
       }
       return;
@@ -1048,10 +1212,12 @@ class KitchenScene extends Phaser.Scene {
         chef.path = path;
         chef.pendingStation = null;
         chef.pendingHazard = null;
+        chef.pendingBoat = null;
+        chef.pendingBoatDock = null;
         this.drawPathDots(path);
         window.NET.sendMoveTarget({
           targetTileX: gx, targetTileY: gy,
-          x: chef.x, y: chef.y, facing: chef.facing, heldItem: chef.held
+          x: chef.x, y: chef.y, facing: chef.facing
         }, true);
       }
     }
@@ -1068,6 +1234,11 @@ class KitchenScene extends Phaser.Scene {
     if (nearHaz) {
       this.interactWithHazard(chef, nearHaz);
       return;
+    }
+
+    // 兩座孤島：站在河岸按空白鍵／E 也可直接將食物放上或拿下小船！
+    if (this.riverBoats && this.riverBoats.length) {
+      if (this.tryTransferAtRiverbank(chef)) return;
     }
 
     const dirOffsets = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
@@ -1316,6 +1487,7 @@ class KitchenScene extends Phaser.Scene {
   removeHazard(haz) {
     haz.warnRing?.destroy();
     haz.warnTxt?.destroy();
+    haz.shadow?.destroy();
     haz.sprite?.destroy();
     haz.alertBadge?.destroy();
     this.hazards = this.hazards.filter((h) => h.uid !== haz.uid);
@@ -1386,6 +1558,12 @@ class KitchenScene extends Phaser.Scene {
           };
           const tex = this.textures.exists(texMap[h.kind]) ? texMap[h.kind] : 'hazard_rat';
           const sz = szMap[h.kind] || 70;
+          if (h.kind === 'zombie' || h.kind === 'bruce') {
+            h.shadow = this.add.image(h.x, h.y + 30, 'shadow_ao').setDisplaySize(64, 28).setDepth(19);
+            h.path = [];
+            h.repathTimer = 0;
+            h.walkPhase = 0;
+          }
           h.sprite = this.add.image(h.x, h.y, tex)
             .setDisplaySize(sz, sz)
             .setDepth(h.kind === 'water' ? 8 : h.kind === 'bat' ? 45 : 27);
@@ -1459,30 +1637,79 @@ class KitchenScene extends Phaser.Scene {
           continue;
         }
       } else if ((h.kind === 'zombie' || h.kind === 'bruce') && h.sprite) {
-        // 🧟 殭屍追逐咬人減速 5 秒 / 🥋 李小龍飛踢打暈玩家 2 秒！
-        let targetChef = this.localChef;
+        // 🧟 殭屍與 🥋 李小龍沿可行走地板使用 A* 尋路繞過廚具工作台「步行」追趕玩家，絕不穿牆飛過來！
+        const sideTeam = this.playMode === '2v2' ? (h.gx < 9 ? 'red' : 'blue') : null;
+        let targetChef = null;
         let bestD = Infinity;
         for (const c of this.chefs) {
-          if (c.isAI && this.chefs.some((x) => !x.isAI)) continue;
+          if (c.isAI && this.chefs.some((x) => !x.isAI && (!sideTeam || x.team === sideTeam))) continue;
+          if (sideTeam && c.team !== sideTeam) continue;
           const d = Math.hypot(c.x - h.x, c.y - h.y);
           if (d < bestD) { bestD = d; targetChef = c; }
         }
         if (targetChef) {
-          const dx = targetChef.x - h.x;
-          const dy = targetChef.y - h.y;
-          const dist = Math.hypot(dx, dy);
-          const chaseSpd = h.kind === 'bruce' ? 165 : 108;
-          if (dist > 6) {
-            h.x += (dx / dist) * chaseSpd * dt;
-            h.y += (dy / dist) * chaseSpd * dt;
-            h.gx = Math.floor(h.x / TILE_PX);
-            h.gy = Math.floor(h.y / TILE_PX);
-            h.sprite.setFlipX(dx < 0);
-          }
-          const hop = h.kind === 'zombie' ? Math.abs(Math.sin(performance.now() * 0.012)) * -14 : Math.sin(performance.now() * 0.025) * 3;
-          h.sprite.setPosition(h.x, h.y + hop);
-          h.alertBadge.setPosition(h.x, h.y - 42 + hop * 0.5);
+          const curGx = Math.floor(h.x / TILE_PX);
+          const curGy = Math.floor(h.y / TILE_PX);
+          const targetGx = Math.floor(targetChef.x / TILE_PX);
+          const targetGy = Math.floor(targetChef.y / TILE_PX);
+          h.repathTimer = (h.repathTimer || 0) - dt;
 
+          if (!h.path || h.path.length === 0 || h.repathTimer <= 0) {
+            h.repathTimer = 0.4;
+            const found = this.findPathAStar(curGx, curGy, targetGx, targetGy, sideTeam);
+            if (found) h.path = found;
+          }
+
+          const chaseSpd = h.kind === 'bruce' ? 155 : 105;
+          let stepDx = 0;
+          let moved = false;
+
+          if (h.path && h.path.length > 0) {
+            const node = h.path[0];
+            const tx = node.gx * TILE_PX + TILE_PX / 2;
+            const ty = node.gy * TILE_PX + TILE_PX / 2;
+            const dx = tx - h.x;
+            const dy = ty - h.y;
+            const segDist = Math.hypot(dx, dy);
+            if (segDist <= chaseSpd * dt + 2) {
+              h.x = tx;
+              h.y = ty;
+              h.gx = node.gx;
+              h.gy = node.gy;
+              h.path.shift();
+              stepDx = dx;
+              moved = true;
+            } else {
+              h.x += (dx / segDist) * chaseSpd * dt;
+              h.y += (dy / segDist) * chaseSpd * dt;
+              h.gx = Math.floor(h.x / TILE_PX);
+              h.gy = Math.floor(h.y / TILE_PX);
+              stepDx = dx;
+              moved = true;
+            }
+          } else if (curGx === targetGx && curGy === targetGy) {
+            const dx = targetChef.x - h.x;
+            const dy = targetChef.y - h.y;
+            const segDist = Math.hypot(dx, dy);
+            if (segDist > 4) {
+              h.x += (dx / segDist) * chaseSpd * dt;
+              h.y += (dy / segDist) * chaseSpd * dt;
+              stepDx = dx;
+              moved = true;
+            }
+          }
+
+          if (Math.abs(stepDx) > 0.5) h.sprite.setFlipX(stepDx < 0);
+          if (moved) h.walkPhase = (h.walkPhase || 0) + dt * (h.kind === 'bruce' ? 15 : 10);
+          const hop = h.kind === 'zombie'
+            ? Math.abs(Math.sin(h.walkPhase || 0)) * -12
+            : Math.abs(Math.sin(h.walkPhase || 0)) * -5;
+          const tilt = moved ? Math.sin(h.walkPhase || 0) * (h.kind === 'bruce' ? 6 : 4) : 0;
+          if (h.shadow) h.shadow.setPosition(h.x, h.y + 30);
+          h.sprite.setPosition(h.x, h.y - 6 + hop).setAngle(tilt);
+          h.alertBadge.setPosition(h.x, h.y - 46 + hop * 0.5);
+
+          const dist = Math.hypot(targetChef.x - h.x, targetChef.y - h.y);
           if (dist <= 36) {
             if (h.kind === 'zombie') {
               if (targetChef.charData?.mods?.zombieImmune) {
@@ -1596,12 +1823,42 @@ class KitchenScene extends Phaser.Scene {
 
   // ==================== 嚴格五階段工作台狀態機 ====================
   triggerStationInteract(chef, st) {
+    // 防止手機誤連點食材箱把剛拿起的食材瞬間放回箱子消失
+    if (chef.isLocal && st.type === 'crate' && chef.held && chef.held.kind === 'item' && chef.held.id === st.crateItem) {
+      if (this.lastCratePickupIdx === st.idx && (performance.now() - this.lastCratePickupAt) < 350) {
+        return;
+      }
+    }
+    const wasEmpty = !chef.held;
+
     if (window.NET.connected && !window.NET.isHost && chef.isLocal) {
-      window.NET.sendStationRequest(st.idx, chef.held, 'interact');
+      this.localReqSeq = (this.localReqSeq || 0) + 1;
+      const reqSeq = this.localReqSeq;
+      window.NET.sendStationRequest(st.idx, null, 'interact', reqSeq);
+      // 樂觀執行並以序號鎖保護 750ms：畫面即時響應且絕不被飛行中的舊快照把剛拿的食物洗回空手！
+      const changed = this.resolveStationInteraction(chef, st);
+      if (changed) {
+        if (wasEmpty && st.type === 'crate' && chef.held) {
+          this.lastCratePickupAt = performance.now();
+          this.lastCratePickupIdx = st.idx;
+        }
+        this.pendingReqUntil = performance.now() + 750;
+        this.pendingReqStationIdx = st.idx;
+        this.pendingReqBoatId = null;
+        this.refreshStationVisual(st);
+        this.renderChefHeld(chef);
+        this.updateSelectedBubble();
+        this.syncHudUI();
+      }
       return;
     }
+
     const changed = this.resolveStationInteraction(chef, st);
     if (changed) {
+      if (chef.isLocal && wasEmpty && st.type === 'crate' && chef.held) {
+        this.lastCratePickupAt = performance.now();
+        this.lastCratePickupIdx = st.idx;
+      }
       this.refreshStationVisual(st);
       this.renderChefHeld(chef);
       this.updateSelectedBubble();
@@ -1839,14 +2096,26 @@ class KitchenScene extends Phaser.Scene {
               window.SFX.drop(); window.SFX.sizzle('oven');
               return true;
             }
+            if (meta?.chopTo) {
+              notifyErr(`「${meta.name}」不能直接進焗爐！請先拿到【砧板】處理再烤`);
+              return false;
+            }
+            if (meta?.cookIn && meta.cookIn !== 'oven') {
+              notifyErr(`「${meta.name}」應放進【${equipNames[meta.cookIn]}】，而不是柴火焗爐！`);
+              return false;
+            }
           }
-          notifyErr(this.levelData.id === 'level5'
-            ? '焗爐可把「甜品麵糊」烤成金黃窩夫！'
-            : '焗爐只能烤「組裝好的生薄餅」（餅皮＋茄醬＋芝士絲）！');
+          const ovenHints = {
+            level5: '焗爐可把「甜品麵糊」烤成金黃窩夫！',
+            level8: '焗爐用來烤「切條蒜包」（蒜香麵團先切好）！',
+            level10: '焗爐用來烤「生菠蘿包麵團」成新鮮菠蘿包！',
+            level11: '焗爐用來烤「醃好火雞排」或「生薑餅人」（先在砧板切好）！'
+          };
+          notifyErr(ovenHints[this.levelData.id] || '焗爐只能烤「組裝好的生薄餅」（餅皮＋茄醬＋芝士絲）！');
           return false;
         }
 
-        // 竹蒸籠（第 4 關叉燒包、燒賣）
+        // 竹蒸籠（支援第 4 關生點心組合 ＋ 第 9 關包好糯米雞等單一蒸食！）
         if (st.type === 'steamer') {
           if (held.kind === 'raw_dimsum') {
             const outId = RL.resolveRawDimsumOutput(held);
@@ -1862,7 +2131,32 @@ class KitchenScene extends Phaser.Scene {
               return true;
             }
           }
-          notifyErr('竹蒸籠用來蒸「生點心」：先將點心皮與叉燒丁（或去殼蝦仁）在工作台合成！');
+          if (held.kind === 'item') {
+            const meta = window.ITEMS_META[held.id];
+            const mapped = meta?.cookMap?.steamer || (meta?.cookIn === 'steamer' ? { to: meta.cookTo, time: meta.cookTime } : null);
+            if (mapped) {
+              st.item = RL.cloneItem(held);
+              st.cookTarget = mapped.to;
+              st.cookDuration = mapped.time || window.GAME_CONSTANTS.STEAMER_DURATION;
+              st.cookSpeedMult = cookMod;
+              st.burnGraceBonus = graceMod;
+              st.progress = 0; st.overcookTimer = 0; st.state = 'COOKING';
+              chef.held = null;
+              window.SFX.drop(); window.SFX.sizzle('rice_cooker');
+              return true;
+            }
+            if (meta?.chopTo) {
+              notifyErr(`「${meta.name}」不能直接進竹蒸籠！請先拿到【砧板】切好再蒸`);
+              return false;
+            }
+            if (meta?.cookIn && meta.cookIn !== 'steamer') {
+              notifyErr(`「${meta.name}」應放進【${equipNames[meta.cookIn]}】，而不是竹蒸籠！`);
+              return false;
+            }
+          }
+          notifyErr(this.levelData.id === 'level9'
+            ? '竹蒸籠用來蒸「包好糯米雞」（生糯米雞料先在砧板切好）！'
+            : '竹蒸籠用來蒸「生點心」：先將點心皮與叉燒丁（或去殼蝦仁）在工作台合成！');
           return false;
         }
 
@@ -2364,6 +2658,8 @@ class KitchenScene extends Phaser.Scene {
       chef.path = [];
       chef.pendingStation = null;
       chef.pendingHazard = null;
+      chef.pendingBoat = null;
+      chef.pendingBoatDock = null;
       this.clearPathDots();
 
       const len = Math.hypot(vx, vy);
@@ -2437,6 +2733,8 @@ class KitchenScene extends Phaser.Scene {
       return;
     } else if (chef.slowTimer > 0 && chef.statusTag) {
       chef.statusTag.setPosition(chef.x, chef.y - 62).setText(`🧟 減速 ${chef.slowTimer.toFixed(1)}s`).setColor('#5eead4').setVisible(true);
+    } else if (chef.pendingBoatDock && chef.path.length === 0 && chef.statusTag) {
+      chef.statusTag.setPosition(chef.x, chef.y - 62).setText('🚣 等小船...').setColor('#7dd3fc').setVisible(true);
     } else if (chef.statusTag && chef.statusTag.visible) {
       chef.statusTag.setVisible(false);
     }
@@ -2461,7 +2759,14 @@ class KitchenScene extends Phaser.Scene {
         if (chef.isLocal) this.drawPathDots(chef.path);
 
         if (chef.path.length === 0) {
-          if (chef.pendingBoat) {
+          if (chef.pendingBoatDock) {
+            const dock = chef.pendingBoatDock;
+            if (this.tryTransferAtRiverbank(chef, dock.preferredBoatId, dock.riverCol)) {
+              chef.pendingBoatDock = null;
+            } else if (chef.isLocal) {
+              this.showFloatingToast(chef.x, chef.y - 34, '🚣 等小船靠近自動傳菜...', '#7dd3fc');
+            }
+          } else if (chef.pendingBoat) {
             const bt = chef.pendingBoat;
             chef.pendingBoat = null;
             this.interactWithBoat(chef, bt);
@@ -2483,6 +2788,14 @@ class KitchenScene extends Phaser.Scene {
         if (Math.abs(dx) >= Math.abs(dy)) chef.facing = dx > 0 ? 'right' : 'left';
         else chef.facing = dy >= 0 ? 'down' : 'up';
         chef.walkPhase += dt * 12;
+      }
+    } else if (chef.pendingBoatDock) {
+      const dock = chef.pendingBoatDock;
+      dock.waitTimer -= dt;
+      if (this.tryTransferAtRiverbank(chef, dock.preferredBoatId, dock.riverCol)) {
+        chef.pendingBoatDock = null;
+      } else if (dock.waitTimer <= 0) {
+        chef.pendingBoatDock = null;
       }
     }
 
@@ -2753,6 +3066,8 @@ class KitchenScene extends Phaser.Scene {
     }
 
     this.timeLeft = Math.max(0, this.timeLeft - dt);
+    const excitedBgm = this.feverTimer > 0 || (!this.isEndless && this.timeLeft <= 30);
+    window.SFX?.setBgmTempoBoost?.(excitedBgm ? 1.12 : 1.0);
     if (!this.isEndless && this.timeLeft <= 30 && !this.rushHourTriggered) {
       this.rushHourTriggered = true;
       window.SFX.feverStart();
@@ -2841,6 +3156,7 @@ class KitchenScene extends Phaser.Scene {
       if (payload.completedByTeam) this.completedByTeam = payload.completedByTeam;
     }
     this.syncHudUI();
+    window.SFX?.stopBgm?.();
     window.SFX.roundOver();
     this.saveLevelRecord();
     this.setBlackoutVisual(false);
@@ -2963,7 +3279,7 @@ class KitchenScene extends Phaser.Scene {
   }
 
   updateAIChef(ai, dt) {
-    if (!ai || ai.path.length > 0 || ai.activeAction) return;
+    if (!ai || ai.path.length > 0 || ai.activeAction || ai.pendingBoatDock) return;
     ai.aiThinkAccum += dt;
     if (ai.aiThinkAccum < 0.45) return;
     ai.aiThinkAccum = 0;
@@ -3002,9 +3318,16 @@ class KitchenScene extends Phaser.Scene {
               .sort((a, b) => Math.abs(a.y - ai.y) - Math.abs(b.y - ai.y))[0];
             if (emptyBoat) {
               const bankCol = ai.x < emptyBoat.x ? emptyBoat.col - 1 : emptyBoat.col + 1;
-              const targetRow = Phaser.Math.Clamp(Math.floor(emptyBoat.y / TILE_PX), 1, this.gridH - 2);
-              const path = this.findPathAStar(Math.floor(ai.x / TILE_PX), Math.floor(ai.y / TILE_PX), bankCol, targetRow, ai.team);
-              if (path) { ai.path = path; ai.pendingBoat = emptyBoat; return; }
+              const targetRow = Phaser.Math.Clamp(Math.floor((emptyBoat.y + 42) / TILE_PX), 1, this.gridH - 2);
+              const cx = Math.floor(ai.x / TILE_PX), cy = Math.floor(ai.y / TILE_PX);
+              if (cx === bankCol && Math.abs(cy - targetRow) <= 1) {
+                if (!this.tryTransferAtRiverbank(ai, emptyBoat.id, emptyBoat.col)) {
+                  ai.pendingBoatDock = { riverCol: emptyBoat.col, preferredBoatId: emptyBoat.id, waitTimer: 2.5 };
+                }
+                return;
+              }
+              const path = this.findPathAStar(cx, cy, bankCol, targetRow, ai.team);
+              if (path) { ai.path = path; ai.pendingBoatDock = { riverCol: emptyBoat.col, preferredBoatId: emptyBoat.id, waitTimer: 2.5 }; return; }
             }
             return;
           }
@@ -3013,18 +3336,20 @@ class KitchenScene extends Phaser.Scene {
         // 右島 AI（如果空手，優先從經過的小船接起右島烹調／組裝需要的食材！）
         if (!ai.held) {
           const loadedBoat = myRiverBoats
-            .filter((b) => b.item && b.y > TILE_PX * 0.6 && b.y < (this.gridH - 1.2) * TILE_PX)
+            .filter((b) => b.item && b.y > TILE_PX * 0.4 && b.y < (this.gridH - 0.8) * TILE_PX)
             .sort((a, b) => Math.abs(a.y - ai.y) - Math.abs(b.y - ai.y))[0];
           if (loadedBoat) {
             const bankCol = ai.x < loadedBoat.x ? loadedBoat.col - 1 : loadedBoat.col + 1;
-            const targetRow = Phaser.Math.Clamp(Math.floor(loadedBoat.y / TILE_PX), 1, this.gridH - 2);
+            const targetRow = Phaser.Math.Clamp(Math.floor((loadedBoat.y + 42) / TILE_PX), 1, this.gridH - 2);
             const cx = Math.floor(ai.x / TILE_PX), cy = Math.floor(ai.y / TILE_PX);
             if (cx === bankCol && Math.abs(cy - targetRow) <= 1) {
-              this.interactWithBoat(ai, loadedBoat);
+              if (!this.tryTransferAtRiverbank(ai, loadedBoat.id, loadedBoat.col)) {
+                ai.pendingBoatDock = { riverCol: loadedBoat.col, preferredBoatId: loadedBoat.id, waitTimer: 2.5 };
+              }
               return;
             }
             const path = this.findPathAStar(cx, cy, bankCol, targetRow, ai.team);
-            if (path) { ai.path = path; ai.pendingBoat = loadedBoat; return; }
+            if (path) { ai.path = path; ai.pendingBoatDock = { riverCol: loadedBoat.col, preferredBoatId: loadedBoat.id, waitTimer: 2.5 }; return; }
           }
         }
       }
@@ -3605,29 +3930,67 @@ class KitchenScene extends Phaser.Scene {
   }
 
   // ==================== 多人連線同步 ====================
-  onRemoteMoveTarget(payload) {
-    const rc = this.remoteChefs.get(payload.playerId);
-    if (!rc) return;
-    if (payload.heldItem !== undefined) {
-      rc.held = payload.heldItem;
-      this.renderChefHeld(rc);
+  resolveRemoteChef(playerId, teamHint = null) {
+    if (!playerId || playerId === window.NET.playerId) return null;
+    let rc = this.remoteChefs.get(playerId);
+    if (rc) return rc;
+
+    // 兜底 1：該玩家已在場景中（例如剛從 AI 接回或 Presence 延遲）
+    rc = this.chefs.find((c) => c.id === playerId);
+    if (rc) {
+      rc.isAI = false;
+      this.aiChefs = this.aiChefs.filter((c) => c.id !== playerId);
+      this.remoteChefs.set(playerId, rc);
+      return rc;
     }
+
+    // 兜底 2：房主開局瞬間 Presence 尚未同步，曾先補了一隻 AI 夥伴 -> 立刻把該座位綁給這位真人玩家！
+    const aiSlot = this.aiChefs.find((c) => !teamHint || this.playMode !== '2v2' || c.team === teamHint) || this.aiChefs[0];
+    if (aiSlot) {
+      aiSlot.id = playerId;
+      aiSlot.isAI = false;
+      const rosterInfo = window.NET.roster && window.NET.roster[playerId];
+      if (rosterInfo && rosterInfo.nickname) {
+        aiSlot.nickname = rosterInfo.nickname;
+        if (aiSlot.nameTag) aiSlot.nameTag.setText(rosterInfo.nickname);
+      }
+      this.aiChefs = this.aiChefs.filter((c) => c !== aiSlot);
+      this.remoteChefs.set(playerId, aiSlot);
+      this.humanSeatIds.add(playerId);
+      return aiSlot;
+    }
+    return null;
+  }
+
+  onRemoteMoveTarget(payload) {
+    const rc = this.resolveRemoteChef(payload.playerId, payload.team);
+    if (!rc) return;
+    // 重要：絕不在此用 MOVE_TARGET 覆寫 rc.held！房主對所有廚師手持物擁有唯一權威，避免過期移動封包把剛拿的食物洗成空手！
     if (payload.targetTileX !== undefined && payload.targetTileY !== undefined) {
       const p = this.findPathAStar(Math.floor(rc.x / TILE_PX), Math.floor(rc.y / TILE_PX), payload.targetTileX, payload.targetTileY, rc.team);
-      if (p) rc.path = p;
+      if (p) {
+        if (p.length > 0) this.interruptChefAction(rc);
+        rc.path = p;
+      }
     }
   }
 
   handleHostStationRequest(payload) {
+    if (!payload) return;
     const st = this.stations[payload.stationIdx];
-    const rc = this.remoteChefs.get(payload.playerId);
+    const rc = this.resolveRemoteChef(payload.playerId, payload.team);
     if (!st || !rc) return;
-    if (payload.heldItem !== undefined) rc.held = payload.heldItem;
-    if (this.resolveStationInteraction(rc, st)) {
+    if (payload.reqSeq) {
+      this.ackSeqByPlayer[payload.playerId] = Math.max(this.ackSeqByPlayer[payload.playerId] || 0, payload.reqSeq);
+    }
+    // 永不用過期的 payload.heldItem 覆寫房主權威的 rc.held！
+    const changed = this.resolveStationInteraction(rc, st);
+    if (changed) {
       this.refreshStationVisual(st);
       this.renderChefHeld(rc);
-      this.broadcastAuthoritativeState();
     }
+    // 無論成功或駁回皆立即廣播權威狀態與 ackSeq，讓隊友端零延遲對齊！
+    this.broadcastAuthoritativeState();
   }
 
   exportMatchSnapshot() {
@@ -3646,6 +4009,7 @@ class KitchenScene extends Phaser.Scene {
       completedOrders: this.completedOrders,
       orderSeq: this.orderSeq,
       orders: this.orders,
+      ackSeq: { ...(this.ackSeqByPlayer || {}) },
       takenOverIds: Array.from(this.takenOverIds || []),
       chefHeld: Object.fromEntries(this.chefs.map((c) => [c.id, c.held])),
       chefs: this.chefs.map((c) => ({
@@ -3806,13 +4170,24 @@ class KitchenScene extends Phaser.Scene {
     if (snap.scores) this.scores = snap.scores;
     if (snap.completedOrders !== undefined) this.completedOrders = snap.completedOrders;
     if (snap.orders) this.orders = snap.orders;
+    const myId = window.NET.playerId;
+    const myAck = (snap.ackSeq && typeof snap.ackSeq[myId] === 'number') ? snap.ackSeq[myId] : 0;
+    const awaitingAck = (this.localReqSeq || 0) > myAck && performance.now() < (this.pendingReqUntil || 0);
+    if (!awaitingAck && myAck >= (this.localReqSeq || 0)) {
+      this.pendingReqUntil = 0;
+      this.pendingReqStationIdx = null;
+      this.pendingReqBoatId = null;
+    }
+
     if (snap.chefHeld) {
       this.chefs.forEach((c) => {
+        if (awaitingAck && c.isLocal) return; // 保留剛送出的樂觀手持物，直到房主確認該序號！
         if (snap.chefHeld[c.id] !== undefined) { c.held = snap.chefHeld[c.id]; this.renderChefHeld(c); }
       });
     }
     if (snap.stations) {
       snap.stations.forEach((ss) => {
+        if (awaitingAck && ss.idx === this.pendingReqStationIdx) return;
         const st = this.stations[ss.idx];
         if (!st) return;
         Object.assign(st, ss);
@@ -3823,8 +4198,12 @@ class KitchenScene extends Phaser.Scene {
       snap.boats.forEach((sb) => {
         const b = this.riverBoats.find((x) => x.id === sb.id);
         if (!b) return;
-        b.y = sb.y;
-        b.item = sb.item;
+        const dy = sb.y - b.y;
+        if (Math.abs(dy) > 48) b.y = sb.y;
+        else b.y += dy * 0.45;
+        if (!(awaitingAck && b.id === this.pendingReqBoatId)) {
+          b.item = sb.item;
+        }
         this.refreshBoatVisual(b);
       });
     }
@@ -4302,10 +4681,15 @@ window.UIController = {
       this.setMpStatus('已清除覆寫，之後會使用內建的課堂連線。');
     });
 
-    // 遊戲中 HUD 按鈕（保留 64-Bit 生成圖示並切換靜音／無光狀態）
+    // 遊戲中 HUD 按鈕（保留 64-Bit 生成圖示並切換靜音／音樂／無光狀態）
+    document.getElementById('btn-bgm')?.addEventListener('click', (e) => {
+      const off = window.SFX.toggleBgmMute();
+      e.currentTarget.classList.toggle('is-off', off);
+      e.currentTarget.textContent = off ? '🔇' : '🎵';
+    });
     document.getElementById('btn-mute')?.addEventListener('click', (e) => {
-      window.SFX.muted = !window.SFX.muted;
-      e.currentTarget.classList.toggle('is-off', window.SFX.muted);
+      const off = window.SFX.toggleMute();
+      e.currentTarget.classList.toggle('is-off', off);
     });
     document.getElementById('btn-light')?.addEventListener('click', (e) => {
       if (!this.scene) return;
@@ -5035,6 +5419,7 @@ window.UIController = {
   },
 
   returnToLobby() {
+    window.SFX?.stopBgm?.();
     if (window.NET && window.NET.connected && window.NET.phase === 'playing' && !window.NET._closing) {
       window.NET.markMatchEnded();
     }
